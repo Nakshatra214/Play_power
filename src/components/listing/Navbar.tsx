@@ -1,9 +1,52 @@
 "use client";
 
+import { useState, useEffect } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { Globe, Menu, User, Search } from "lucide-react";
 
+interface ProfileState {
+  id: string;
+  fullName: string;
+  role: string;
+}
+
 export function Navbar() {
+  const router = useRouter();
+  const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [userProfile, setUserProfile] = useState<ProfileState | null>(null);
+
+  useEffect(() => {
+    let isMounted = true;
+    fetch("/api/auth/me")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (isMounted && data?.authenticated) {
+          setIsAuthenticated(true);
+          setUserProfile(data.profile);
+        }
+      })
+      .catch(() => {
+        // Silently ignore on unauthenticated / offline
+      });
+
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
+  const handleLogout = async () => {
+    try {
+      await fetch("/api/auth/logout", { method: "POST" });
+      setIsAuthenticated(false);
+      setUserProfile(null);
+      setIsMenuOpen(false);
+      router.refresh();
+    } catch (err) {
+      console.error("Logout error:", err);
+    }
+  };
   return (
     <header className="sticky top-0 z-30 w-full bg-white border-b border-[#EBEBEB] select-none">
       <div className="max-w-7xl mx-auto px-6 h-20 flex items-center justify-between">
@@ -23,8 +66,12 @@ export function Navbar() {
           </span>
         </Link>
 
-        {/* Compact Search Bar */}
-        <div className="flex items-center border border-[#DDDDDD] rounded-full py-2 px-4 shadow-sm hover:shadow-md transition-shadow cursor-pointer divide-x divide-gray-200 text-sm font-semibold text-[#222222]">
+        {/* Compact Search Bar (Desktop / Tablet) */}
+        <Link
+          href="/search"
+          className="hidden md:flex items-center border border-[#DDDDDD] rounded-full py-2 px-4 shadow-sm hover:shadow-md transition-shadow cursor-pointer divide-x divide-gray-200 text-sm font-semibold text-[#222222] focus:outline-none focus:ring-2 focus:ring-black"
+          aria-label="Search stays"
+        >
           <span className="px-3 hover:text-black">Anywhere</span>
           <span className="px-3 hover:text-black">Any week</span>
           <div className="pl-3 flex items-center gap-3 font-normal text-[#717171]">
@@ -33,16 +80,26 @@ export function Navbar() {
               <Search className="w-3.5 h-3.5 stroke-[2.5]" />
             </div>
           </div>
-        </div>
+        </Link>
+
+        {/* Mobile Search Button */}
+        <Link
+          href="/search"
+          className="md:hidden flex items-center gap-2 border border-gray-300 rounded-full py-1.5 px-3 text-xs font-semibold text-[#222222] focus:outline-none"
+          aria-label="Search stays"
+        >
+          <Search className="w-3.5 h-3.5 text-[#FF385C]" />
+          <span>Search</span>
+        </Link>
 
         {/* User profile controls */}
-        <div className="flex items-center gap-2">
-          <a
-            href="#"
+        <div className="flex items-center gap-2 relative">
+          <Link
+            href="/login"
             className="text-sm font-semibold text-[#222222] px-3.5 py-2 rounded-full hover:bg-gray-100 transition-colors hidden md:inline-block"
           >
             Airbnb your home
-          </a>
+          </Link>
 
           <button
             className="p-2.5 rounded-full hover:bg-gray-100 transition-colors text-[#222222] focus:outline-none"
@@ -51,15 +108,66 @@ export function Navbar() {
             <Globe className="w-4 h-4" />
           </button>
 
-          <button
-            className="flex items-center gap-3 p-1.5 pl-3 border border-gray-300 rounded-full hover:shadow-md transition-shadow"
-            aria-label="User menu"
-          >
-            <Menu className="w-4 h-4 text-[#222222] stroke-[2]" />
-            <div className="w-8 h-8 rounded-full bg-[#717171] text-white flex items-center justify-center">
-              <User className="w-5 h-5 fill-current" />
-            </div>
-          </button>
+          <div className="relative">
+            <button
+              onClick={() => setIsMenuOpen((prev) => !prev)}
+              className="flex items-center gap-3 p-1.5 pl-3 border border-gray-300 rounded-full hover:shadow-md transition-shadow cursor-pointer"
+              aria-label="User menu"
+              aria-expanded={isMenuOpen}
+            >
+              <Menu className="w-4 h-4 text-[#222222] stroke-[2]" />
+              <div className="w-8 h-8 rounded-full bg-[#717171] text-white flex items-center justify-center text-xs font-semibold overflow-hidden">
+                {userProfile?.fullName ? (
+                  <span>{userProfile.fullName.charAt(0).toUpperCase()}</span>
+                ) : (
+                  <User className="w-5 h-5 fill-current" />
+                )}
+              </div>
+            </button>
+
+            {/* Dropdown Menu */}
+            {isMenuOpen && (
+              <div
+                className="absolute right-0 mt-2 w-60 bg-white border border-[#EBEBEB] rounded-2xl shadow-xl py-2 z-50 animate-fade-in text-sm"
+                role="menu"
+              >
+                {isAuthenticated ? (
+                  <>
+                    <div className="px-4 py-2.5 border-b border-[#EBEBEB]">
+                      <p className="font-semibold text-[#222222] truncate">{userProfile?.fullName || "Welcome"}</p>
+                      <p className="text-xs text-gray-500 capitalize">{userProfile?.role || "Guest"}</p>
+                    </div>
+                    <button
+                      onClick={handleLogout}
+                      className="w-full text-left px-4 py-2.5 hover:bg-gray-50 font-medium text-red-600 transition-colors cursor-pointer"
+                      role="menuitem"
+                    >
+                      Log out
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <Link
+                      href="/login"
+                      onClick={() => setIsMenuOpen(false)}
+                      className="block px-4 py-2.5 hover:bg-gray-50 font-semibold text-[#222222] transition-colors"
+                      role="menuitem"
+                    >
+                      Log in
+                    </Link>
+                    <Link
+                      href="/signup"
+                      onClick={() => setIsMenuOpen(false)}
+                      className="block px-4 py-2.5 hover:bg-gray-50 text-gray-700 transition-colors"
+                      role="menuitem"
+                    >
+                      Sign up
+                    </Link>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
         </div>
       </div>
     </header>

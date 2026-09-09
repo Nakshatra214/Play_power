@@ -83,3 +83,38 @@ export interface BookingDraft {
   serviceFee: number;
   totalPrice: number;
 }
+
+export interface ListingSearchResult {
+  id: string;
+  title: string;
+  subtitle: string;
+  propertyType: string;
+  city: string;
+  state: string;
+  country: string;
+  guests: number;
+  bedrooms: number;
+  beds: number;
+  bathrooms: number;
+  pricePerNight: number;
+  currency: string;
+  rating: number;
+  reviewsCount: number;
+  heroPhotoUrl: string;
+  photos: string[];
+  amenityKeys: string[];
+  createdAt: string;
+}
+
+export interface SearchPaginationMeta {
+  page: number;
+  limit: number;
+  total: number;
+  totalPages: number;
+}
+
+export interface SearchResponse {
+  data: ListingSearchResult[];
+  pagination: SearchPaginationMeta;
+}
+

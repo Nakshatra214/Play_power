@@ -10,6 +10,7 @@ import {
   jsonb,
   primaryKey,
   pgEnum,
+  index,
 } from "drizzle-orm/pg-core";
 import { relations } from "drizzle-orm";
 
@@ -63,7 +64,14 @@ export const listings = pgTable("listings", {
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   deletedAt: timestamp("deleted_at", { withTimezone: true }),
-});
+}, (table) => [
+  index("listings_status_idx").on(table.status),
+  index("listings_city_idx").on(table.city),
+  index("listings_price_idx").on(table.pricePerNight),
+  index("listings_guests_idx").on(table.guests),
+  index("listings_property_type_idx").on(table.propertyType),
+  index("listings_created_at_idx").on(table.createdAt),
+]);
 
 export const listingPhotos = pgTable("listing_photos", {
   id: uuid("id").defaultRandom().primaryKey(),

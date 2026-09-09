@@ -1,4 +1,21 @@
 import "@testing-library/jest-dom/vitest";
+import { vi } from "vitest";
+
+// Mock server-only so server modules can be tested in test runners
+vi.mock("server-only", () => ({}));
+
+// Mock next/headers cookies for isolated route handler tests
+vi.mock("next/headers", () => {
+  const cookieJar = new Map<string, string>();
+  return {
+    cookies: async () => ({
+      get: (name: string) => (cookieJar.has(name) ? { name, value: cookieJar.get(name)! } : undefined),
+      getAll: () => Array.from(cookieJar.entries()).map(([name, value]) => ({ name, value })),
+      set: (name: string, value: string) => cookieJar.set(name, value),
+      delete: (name: string) => cookieJar.delete(name),
+    }),
+  };
+});
 import fs from "node:fs";
 import path from "node:path";
 

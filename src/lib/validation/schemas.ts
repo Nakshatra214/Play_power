@@ -35,7 +35,12 @@ export type SignupInput = z.infer<typeof signupSchema>;
 
 export const bookingIntentSchema = z
   .object({
-    listingId: z.string().uuid("Invalid listing ID format"),
+    listingId: z
+      .string()
+      .regex(
+        /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/,
+        "Invalid listing ID format"
+      ),
     checkIn: z
       .string()
       .min(1, "Check-in date is required")
@@ -85,3 +90,144 @@ export function formatZodError(error: z.ZodError) {
     })),
   };
 }
+
+export const searchSortEnum = z.enum([
+  "recommended",
+  "price_asc",
+  "price_desc",
+  "rating",
+  "newest",
+]);
+export type SearchSortOption = z.infer<typeof searchSortEnum>;
+
+export const searchParamsSchema = z
+  .object({
+    destination: z
+      .string()
+      .trim()
+      .max(100, "Destination must not exceed 100 characters")
+      .optional()
+      .transform((val) => (val && val.length > 0 ? val : undefined)),
+    checkIn: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/, "Check-in date must be formatted as YYYY-MM-DD")
+      .optional()
+      .or(z.literal("")),
+    checkOut: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/, "Check-out date must be formatted as YYYY-MM-DD")
+      .optional()
+      .or(z.literal("")),
+    adults: z.coerce
+      .number()
+      .int()
+      .min(1, "Adults must be at least 1")
+      .max(30, "Adults must not exceed 30")
+      .default(1),
+    children: z.coerce
+      .number()
+      .int()
+      .min(0, "Children cannot be negative")
+      .max(20, "Children must not exceed 20")
+      .default(0),
+    infants: z.coerce
+      .number()
+      .int()
+      .min(0, "Infants cannot be negative")
+      .max(10, "Infants must not exceed 10")
+      .default(0),
+    pets: z.coerce
+      .number()
+      .int()
+      .min(0, "Pets cannot be negative")
+      .max(10, "Pets must not exceed 10")
+      .default(0),
+    minPrice: z.coerce
+      .number()
+      .min(0, "Minimum price cannot be negative")
+      .max(100000, "Minimum price too large")
+      .optional(),
+    maxPrice: z.coerce
+      .number()
+      .min(0, "Maximum price cannot be negative")
+      .max(100000, "Maximum price too large")
+      .optional(),
+    propertyType: z
+      .string()
+      .trim()
+      .max(50, "Property type must not exceed 50 characters")
+      .optional()
+      .transform((val) => (val && val.length > 0 ? val : undefined)),
+    bedrooms: z.coerce
+      .number()
+      .int()
+      .min(0, "Bedrooms cannot be negative")
+      .max(50)
+      .optional(),
+    beds: z.coerce
+      .number()
+      .int()
+      .min(0, "Beds cannot be negative")
+      .max(100)
+      .optional(),
+    bathrooms: z.coerce
+      .number()
+      .min(0, "Bathrooms cannot be negative")
+      .max(50)
+      .optional(),
+    amenities: z
+      .union([z.string(), z.array(z.string())])
+      .optional()
+      .transform((val) => {
+        if (!val) return [];
+        if (Array.isArray(val)) return val.filter(Boolean);
+        return val
+          .split(",")
+          .map((s) => s.trim().toLowerCase())
+          .filter(Boolean);
+      }),
+    rating: z.coerce
+      .number()
+      .min(1, "Rating must be between 1 and 5")
+      .max(5, "Rating must be between 1 and 5")
+      .optional(),
+    sortBy: searchSortEnum.default("recommended"),
+    page: z.coerce
+      .number()
+      .int()
+      .min(1, "Page must be at least 1")
+      .default(1),
+    limit: z.coerce
+      .number()
+      .int()
+      .min(1, "Limit must be at least 1")
+      .max(50, "Limit cannot exceed 50")
+      .default(20),
+  })
+  .refine(
+    (data) => {
+      if (data.minPrice !== undefined && data.maxPrice !== undefined) {
+        return data.maxPrice >= data.minPrice;
+      }
+      return true;
+    },
+    {
+      message: "Maximum price cannot be less than minimum price",
+      path: ["maxPrice"],
+    }
+  )
+  .refine(
+    (data) => {
+      if (data.checkIn && data.checkOut && data.checkIn !== "" && data.checkOut !== "") {
+        return new Date(data.checkOut) > new Date(data.checkIn);
+      }
+      return true;
+    },
+    {
+      message: "Check-out date must be after check-in date",
+      path: ["checkOut"],
+    }
+  );
+
+export type SearchParamsInput = z.infer<typeof searchParamsSchema>;
+
