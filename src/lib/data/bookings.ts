@@ -713,6 +713,11 @@ export async function getBookingDetail(
       check_out,
       guests_count,
       status,
+      payment_status,
+      payment_intent_id,
+      payment_expires_at,
+      paid_at,
+      refund_id,
       total_price,
       currency,
       created_at,
@@ -792,6 +797,11 @@ export async function getBookingDetail(
     checkOut: booking.check_out,
     guestsCount: booking.guests_count,
     status: booking.status,
+    paymentStatus: booking.payment_status || "pending",
+    paymentIntentId: booking.payment_intent_id || null,
+    paymentExpiresAt: booking.payment_expires_at || null,
+    paidAt: booking.paid_at || null,
+    refundId: booking.refund_id || null,
     totalPrice: Number(booking.total_price),
     currency: booking.currency,
     createdAt: booking.created_at,
@@ -904,13 +914,28 @@ export async function cancelBooking(
 
   assertValidTransition(booking.status, "cancelled");
 
-  const { data: updated, error: updateError } = await supabaseAdmin
+  // If paid with Stripe, process refund through Stripe service
+  if (booking.payment_status === "succeeded" && booking.payment_intent_id) {
+    await createStripeRefund(bookingId, userId);
+  } else {
+    const { error: updateError } = await supabaseAdmin
+      .from("bookings")
+      .update({
+        status: "cancelled",
+        payment_status: "cancelled",
+        cancelled_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", bookingId);
+
+    if (updateError) {
+      console.error("Error cancelling booking:", updateError);
+      throw new BookingError("DATABASE_ERROR", "Failed to cancel reservation.", 500);
+    }
+  }
+
+  const { data: updated, error: fetchUpdatedError } = await supabaseAdmin
     .from("bookings")
-    .update({
-      status: "cancelled",
-      updated_at: new Date().toISOString(),
-    })
-    .eq("id", bookingId)
     .select(
       `
       id,
@@ -920,17 +945,22 @@ export async function cancelBooking(
       check_out,
       guests_count,
       status,
+      payment_status,
+      payment_intent_id,
+      payment_expires_at,
+      paid_at,
+      refund_id,
       total_price,
       currency,
       created_at,
       idempotency_key
     `
     )
+    .eq("id", bookingId)
     .single();
 
-  if (updateError || !updated) {
-    console.error("Error cancelling booking:", updateError);
-    throw new BookingError("DATABASE_ERROR", "Failed to cancel reservation.", 500);
+  if (fetchUpdatedError || !updated) {
+    throw new BookingError("DATABASE_ERROR", "Failed to load updated reservation.", 500);
   }
 
   return mapRawBookingToSummary({ ...updated, listings: listing });
@@ -954,6 +984,9 @@ export async function getHostReservations(
       check_out,
       guests_count,
       status,
+      payment_status,
+      payment_expires_at,
+      paid_at,
       total_price,
       currency,
       created_at,
@@ -1009,6 +1042,9 @@ export async function getHostReservations(
       totalPrice: Number(row.total_price),
       currency: row.currency,
       createdAt: row.created_at,
+      paymentStatus: row.payment_status || "pending",
+      paymentExpiresAt: row.payment_expires_at || null,
+      paidAt: row.paid_at || null,
       listing: {
         id: listing?.id || row.listing_id,
         title: listing?.title || "Property",
@@ -1048,6 +1084,11 @@ function mapRawBookingToSummary(raw: unknown): BookingSummary {
     currency: row.currency,
     createdAt: row.created_at,
     idempotencyKey: row.idempotency_key,
+    paymentStatus: row.payment_status || "pending",
+    paymentIntentId: row.payment_intent_id || null,
+    paymentExpiresAt: row.payment_expires_at || null,
+    paidAt: row.paid_at || null,
+    refundId: row.refund_id || null,
     listing: {
       id: listing?.id || row.listing_id,
       title: listing?.title || "Stay",

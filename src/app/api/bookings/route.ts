@@ -83,11 +83,30 @@ export async function POST(request: Request) {
       idempotencyKey,
     });
 
+    // 6. Optionally initialize Stripe PaymentIntent if Stripe is configured
+    let clientSecret: string | null = null;
+    let paymentIntentId: string | null = null;
+
+    if (process.env.STRIPE_SECRET_KEY) {
+      try {
+        const { createPaymentIntentForBooking } = await import("@/lib/payments/service");
+        const piResult = await createPaymentIntentForBooking(result.booking.id, user.id);
+        clientSecret = piResult.clientSecret;
+        paymentIntentId = piResult.paymentIntentId;
+      } catch (piErr) {
+        console.warn("Could not automatically initialize PaymentIntent during booking creation:", piErr);
+      }
+    }
+
     return NextResponse.json(
       {
         id: result.booking.id,
         listingId: result.booking.listingId,
         status: result.booking.status,
+        paymentStatus: result.booking.paymentStatus || "pending",
+        paymentExpiresAt: result.booking.paymentExpiresAt || null,
+        clientSecret,
+        paymentIntentId,
         checkIn: result.booking.checkIn,
         checkOut: result.booking.checkOut,
         totalGuests: result.booking.guestsCount,
