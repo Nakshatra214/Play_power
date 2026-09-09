@@ -1,13 +1,16 @@
 import { Listing } from "../types";
 import { supabase, isSupabaseConfigured } from "../supabase/client";
 
-export async function getListingById(id: string): Promise<Listing> {
+export async function getListingById(
+  id: string,
+  options?: { allowDrafts?: boolean }
+): Promise<Listing> {
   if (!isSupabaseConfigured) {
     throw new Error("Supabase is not configured. Missing NEXT_PUBLIC_SUPABASE_URL or NEXT_PUBLIC_SUPABASE_ANON_KEY.");
   }
 
   try {
-    const { data: listingData, error: listingError } = await supabase
+    let query = supabase
       .from("listings")
       .select(`
         *,
@@ -22,7 +25,13 @@ export async function getListingById(id: string): Promise<Listing> {
         )
       `)
       .eq("id", id)
-      .single();
+      .is("deleted_at", null);
+
+    if (!options?.allowDrafts) {
+      query = query.eq("status", "published");
+    }
+
+    const { data: listingData, error: listingError } = await query.single();
 
     if (listingError || !listingData) {
       throw new Error(`Failed to load listing [${id}] from database: ${listingError?.message || "Listing not found"}`);

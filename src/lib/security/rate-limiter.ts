@@ -97,4 +97,6 @@ export class MemoryRateLimiter implements RateLimiter {
 export const authRateLimiter = new MemoryRateLimiter();
 export const bookingRateLimiter = new MemoryRateLimiter();
 export const searchRateLimiter = new MemoryRateLimiter();
+export const hostRateLimiter = new MemoryRateLimiter();
+
 

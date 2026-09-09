@@ -1,10 +1,22 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getCurrentUser, AuthError } from "@/lib/auth/server";
-import { bookingIntentSchema, formatZodError } from "@/lib/validation/schemas";
+import {
+  bookingIntentSchema,
+  formatZodError,
+  extractGuestCount,
+} from "@/lib/validation/schemas";
 import { bookingRateLimiter } from "@/lib/security/rate-limiter";
-import { supabaseAdmin } from "@/lib/supabase/server";
+import {
+  createBookingAtomic,
+  getGuestBookings,
+  BookingError,
+} from "@/lib/data/bookings";
 
+/**
+ * POST /api/bookings
+ * Concurrency-safe, server-authoritative reservation creation with idempotency.
+ */
 export async function POST(request: Request) {
   try {
     // 1. Enforce Server-Side Authenticated Identity
@@ -21,7 +33,7 @@ export async function POST(request: Request) {
       );
     }
 
-    // 2. Rate Limiting Check (10 booking intents per minute per user)
+    // 2. Rate Limiting Check (10 booking requests per minute per user)
     const rateLimit = await bookingRateLimiter.check(user.id, 10, 60_000);
     if (!rateLimit.allowed) {
       return NextResponse.json(
@@ -53,125 +65,53 @@ export async function POST(request: Request) {
     }
 
     const validated = bookingIntentSchema.parse(rawBody);
+    const guestCount = extractGuestCount(validated.guests);
 
-    // 4. Server-Authoritative Listing Verification & Price Calculation
-    const { data: listing, error: listingError } = await supabaseAdmin
-      .from("listings")
-      .select("id, price_per_night, guests, status")
-      .eq("id", validated.listingId)
-      .single();
+    // 4. Idempotency Key header
+    const idempotencyKey =
+      request.headers.get("idempotency-key") ||
+      request.headers.get("Idempotency-Key") ||
+      null;
 
-    if (listingError || !listing || listing.status !== "published") {
-      return NextResponse.json(
-        {
-          error: {
-            code: "LISTING_NOT_FOUND",
-            message: "The requested listing is unavailable or does not exist.",
-          },
-        },
-        { status: 404 }
-      );
-    }
-
-    const totalGuests = validated.guests.adults + validated.guests.children;
-    if (totalGuests > listing.guests) {
-      return NextResponse.json(
-        {
-          error: {
-            code: "GUEST_LIMIT_EXCEEDED",
-            message: `This listing accommodates a maximum of ${listing.guests} guests.`,
-          },
-        },
-        { status: 422 }
-      );
-    }
-
-    // Calculate nights & server-authoritative price
-    const checkInDate = new Date(validated.checkIn);
-    const checkOutDate = new Date(validated.checkOut);
-    const nights = Math.max(
-      1,
-      Math.round((checkOutDate.getTime() - checkInDate.getTime()) / (1000 * 60 * 60 * 24))
-    );
-
-    const pricePerNight = Number(listing.price_per_night);
-    const cleaningFee = 250;
-    const serviceFee = 95;
-    const authoritativeTotal = pricePerNight * nights + cleaningFee + serviceFee;
-
-    // 5. Ensure Profile Exists for Authenticated User
-    const { data: profile } = await supabaseAdmin
-      .from("profiles")
-      .select("id")
-      .eq("id", user.id)
-      .single();
-
-    if (!profile) {
-      // Synchronize minimal profile if trigger had not yet executed
-      const fallbackName = user.user_metadata?.full_name || user.email?.split("@")[0] || "Guest";
-      await supabaseAdmin.from("profiles").insert({
-        id: user.id,
-        full_name: fallbackName,
-        role: "guest",
-      });
-    }
-
-    // 6. Concurrency-Safe Database Insertion
-    const { data: dbBooking, error: dbError } = await supabaseAdmin
-      .from("bookings")
-      .insert({
-        listing_id: validated.listingId,
-        guest_id: user.id, // Strictly server-derived identity!
-        check_in: validated.checkIn,
-        check_out: validated.checkOut,
-        guests_count: totalGuests,
-        total_price: authoritativeTotal,
-        currency: "USD",
-        status: "pending",
-      })
-      .select()
-      .single();
-
-    if (dbError) {
-      // Check for PostgreSQL exclusion constraint error (btree_gist date overlap)
-      if (dbError.code === "23P01" || dbError.message.includes("no_overlapping_confirmed_bookings")) {
-        return NextResponse.json(
-          {
-            error: {
-              code: "BOOKING_CONFLICT",
-              message: "The requested dates are no longer available for this property.",
-            },
-          },
-          { status: 409 }
-        );
-      }
-
-      console.error("Database error creating booking:", dbError.message);
-      return NextResponse.json(
-        {
-          error: {
-            code: "DATABASE_ERROR",
-            message: "Unable to create reservation at this time. Please try again later.",
-          },
-        },
-        { status: 500 }
-      );
-    }
+    // 5. Atomic Booking Creation with DB Concurrency Exclusion
+    const result = await createBookingAtomic({
+      listingId: validated.listingId,
+      guestId: user.id, // Strictly server-derived identity!
+      checkIn: validated.checkIn,
+      checkOut: validated.checkOut,
+      guestsCount: guestCount,
+      idempotencyKey,
+    });
 
     return NextResponse.json(
       {
-        id: dbBooking.id,
-        listingId: dbBooking.listing_id,
-        status: dbBooking.status,
-        checkIn: dbBooking.check_in,
-        checkOut: dbBooking.check_out,
-        totalGuests: dbBooking.guests_count,
-        totalPrice: Number(dbBooking.total_price),
-        createdAt: dbBooking.created_at,
+        id: result.booking.id,
+        listingId: result.booking.listingId,
+        status: result.booking.status,
+        checkIn: result.booking.checkIn,
+        checkOut: result.booking.checkOut,
+        totalGuests: result.booking.guestsCount,
+        totalPrice: result.booking.totalPrice,
+        currency: result.booking.currency,
+        createdAt: result.booking.createdAt,
+        isDuplicate: result.isDuplicate,
+        quote: result.quote,
       },
-      { status: 201 }
+      { status: result.isDuplicate ? 200 : 201 }
     );
   } catch (error: unknown) {
+    if (error instanceof BookingError) {
+      return NextResponse.json(
+        {
+          error: {
+            code: error.code,
+            message: error.message,
+          },
+        },
+        { status: error.statusCode }
+      );
+    }
+
     if (error instanceof z.ZodError) {
       return NextResponse.json(
         {
@@ -193,12 +133,71 @@ export async function POST(request: Request) {
       );
     }
 
-    console.error("Unhandled error in booking handler:", error);
+    console.error("Unhandled error in booking creation handler:", error);
     return NextResponse.json(
       {
         error: {
           code: "INTERNAL_ERROR",
-          message: "An unexpected error occurred. Please try again.",
+          message: "An unexpected error occurred while creating your reservation.",
+        },
+      },
+      { status: 500 }
+    );
+  }
+}
+
+/**
+ * GET /api/bookings
+ * Retrieves all bookings belonging to the authenticated guest.
+ */
+export async function GET(request: Request) {
+  try {
+    const user = await getCurrentUser();
+    if (!user) {
+      return NextResponse.json(
+        {
+          error: {
+            code: "UNAUTHORIZED",
+            message: "Authentication required to view trips.",
+          },
+        },
+        { status: 401 }
+      );
+    }
+
+    const { searchParams } = new URL(request.url);
+    const filterParam = searchParams.get("filter") || searchParams.get("status");
+
+    let filter: "upcoming" | "past" | "cancelled" | "all" = "all";
+    if (filterParam === "upcoming" || filterParam === "past" || filterParam === "cancelled") {
+      filter = filterParam;
+    }
+
+    const bookings = await getGuestBookings(user.id, filter);
+
+    return NextResponse.json({
+      bookings,
+      total: bookings.length,
+    });
+  } catch (error: unknown) {
+    if (error instanceof BookingError) {
+      return NextResponse.json(
+        {
+          error: {
+            code: error.code,
+            message: error.message,
+          },
+        },
+        { status: error.statusCode }
+      );
+    }
+
+    console.error("Error in GET /api/bookings:", error);
+    return NextResponse.json(
+      {
+        error: {
+          code: "INTERNAL_ERROR",
+          message: "Failed to load reservations.",
         },
       },
       { status: 500 }

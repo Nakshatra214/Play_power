@@ -33,6 +33,32 @@ export const signupSchema = z.object({
 
 export type SignupInput = z.infer<typeof signupSchema>;
 
+export const guestCountsSchema = z.object({
+  adults: z
+    .number()
+    .int()
+    .min(1, "At least 1 adult is required")
+    .max(16, "Maximum 16 adults"),
+  children: z
+    .number()
+    .int()
+    .min(0)
+    .max(10, "Maximum 10 children")
+    .default(0),
+  infants: z
+    .number()
+    .int()
+    .min(0)
+    .max(5, "Maximum 5 infants")
+    .default(0),
+  pets: z
+    .number()
+    .int()
+    .min(0)
+    .max(3, "Maximum 3 pets")
+    .default(0),
+});
+
 export const bookingIntentSchema = z
   .object({
     listingId: z
@@ -49,35 +75,22 @@ export const bookingIntentSchema = z
       .string()
       .min(1, "Check-out date is required")
       .regex(/^\d{4}-\d{2}-\d{2}$/, "Check-out date must be formatted as YYYY-MM-DD"),
-    guests: z.object({
-      adults: z
-        .number()
-        .int()
-        .min(1, "At least 1 adult is required")
-        .max(16, "Maximum 16 adults"),
-      children: z
-        .number()
-        .int()
-        .min(0)
-        .max(10, "Maximum 10 children"),
-      infants: z
-        .number()
-        .int()
-        .min(0)
-        .max(5, "Maximum 5 infants"),
-      pets: z
-        .number()
-        .int()
-        .min(0)
-        .max(3, "Maximum 3 pets"),
-    }),
+    guests: z.union([
+      guestCountsSchema,
+      z.number().int().min(1, "At least 1 guest is required").max(30),
+    ]),
   })
-  .refine((data) => new Date(data.checkOut) > new Date(data.checkIn), {
+  .refine((data) => data.checkOut > data.checkIn, {
     message: "Check-out date must be after check-in date",
     path: ["checkOut"],
   });
 
 export type BookingIntentInput = z.infer<typeof bookingIntentSchema>;
+
+export function extractGuestCount(guests: BookingIntentInput["guests"]): number {
+  if (typeof guests === "number") return guests;
+  return (guests.adults || 1) + (guests.children || 0);
+}
 
 export function formatZodError(error: z.ZodError) {
   const firstIssue = error.issues[0];
@@ -230,4 +243,147 @@ export const searchParamsSchema = z
   );
 
 export type SearchParamsInput = z.infer<typeof searchParamsSchema>;
+
+const uuidRegex = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
+
+export const createListingDraftSchema = z.object({
+  title: z
+    .string()
+    .trim()
+    .min(1, "Title is required")
+    .max(100, "Title must not exceed 100 characters"),
+  subtitle: z.string().trim().max(200).optional(),
+  description: z.string().trim().max(5000).optional(),
+  propertyType: z.string().trim().max(50).optional().default("Entire villa"),
+  addressLine: z.string().trim().max(200).optional().default(""),
+  city: z.string().trim().max(100).optional().default(""),
+  state: z.string().trim().max(100).optional(),
+  country: z.string().trim().max(100).optional().default(""),
+  postalCode: z.string().trim().max(20).optional(),
+  guests: z.coerce.number().int().min(1).max(50).optional().default(1),
+  bedrooms: z.coerce.number().int().min(0).max(50).optional().default(0),
+  beds: z.coerce.number().int().min(1).max(50).optional().default(1),
+  bathrooms: z.coerce.number().min(0).max(50).optional().default(1),
+  pricePerNight: z.coerce.number().min(10, "Nightly price must be at least $10").max(100000).optional().default(100),
+  currency: z.string().trim().max(10).optional().default("USD"),
+  amenityIds: z.array(z.string().regex(uuidRegex, "Invalid amenity ID")).optional().default([]),
+});
+
+export type CreateListingDraftInput = z.infer<typeof createListingDraftSchema>;
+
+export const updateListingSchema = z.object({
+  title: z.string().trim().min(1, "Title cannot be empty").max(100).optional(),
+  subtitle: z.string().trim().max(200).optional(),
+  description: z.string().trim().max(5000).optional(),
+  propertyType: z.string().trim().max(50).optional(),
+  addressLine: z.string().trim().max(200).optional(),
+  city: z.string().trim().max(100).optional(),
+  state: z.string().trim().max(100).optional(),
+  country: z.string().trim().max(100).optional(),
+  postalCode: z.string().trim().max(20).optional(),
+  guests: z.coerce.number().int().min(1).max(50).optional(),
+  bedrooms: z.coerce.number().int().min(0).max(50).optional(),
+  beds: z.coerce.number().int().min(1).max(50).optional(),
+  bathrooms: z.coerce.number().min(0).max(50).optional(),
+  pricePerNight: z.coerce.number().min(10, "Nightly price must be at least $10").max(100000).optional(),
+  currency: z.string().trim().max(10).optional(),
+  amenityIds: z.array(z.string().regex(uuidRegex, "Invalid amenity ID")).optional(),
+});
+
+export type UpdateListingInput = z.infer<typeof updateListingSchema>;
+
+export const reorderPhotosSchema = z.object({
+  photos: z
+    .array(
+      z.object({
+        id: z.string().regex(uuidRegex, "Invalid photo ID"),
+        displayOrder: z.coerce.number().int().min(0),
+        isHero: z.boolean().optional(),
+      })
+    )
+    .min(1, "At least one photo must be provided"),
+});
+
+export type ReorderPhotosInput = z.infer<typeof reorderPhotosSchema>;
+
+export interface PublishValidationResult {
+  ready: boolean;
+  missingFields: string[];
+  errors: Record<string, string>;
+}
+
+export function validatePublishReadiness(listing: {
+  title?: string | null;
+  description?: string | null;
+  propertyType?: string | null;
+  addressLine?: string | null;
+  city?: string | null;
+  country?: string | null;
+  guests?: number | null;
+  bedrooms?: number | null;
+  beds?: number | null;
+  bathrooms?: number | string | null;
+  pricePerNight?: number | string | null;
+  photosCount?: number;
+}): PublishValidationResult {
+  const missingFields: string[] = [];
+  const errors: Record<string, string> = {};
+
+  if (!listing.title || listing.title.trim().length < 5) {
+    missingFields.push("title");
+    errors.title = "Title must be at least 5 characters";
+  }
+
+  if (!listing.description || listing.description.trim().length < 20) {
+    missingFields.push("description");
+    errors.description = "Description must be at least 20 characters";
+  }
+
+  if (!listing.propertyType || listing.propertyType.trim().length < 2) {
+    missingFields.push("propertyType");
+    errors.propertyType = "Property type is required";
+  }
+
+  if (!listing.addressLine || listing.addressLine.trim().length < 3) {
+    missingFields.push("addressLine");
+    errors.addressLine = "Street address is required";
+  }
+
+  if (!listing.city || listing.city.trim().length < 2) {
+    missingFields.push("city");
+    errors.city = "City is required";
+  }
+
+  if (!listing.country || listing.country.trim().length < 2) {
+    missingFields.push("country");
+    errors.country = "Country is required";
+  }
+
+  if (!listing.guests || listing.guests < 1) {
+    missingFields.push("guests");
+    errors.guests = "Guest capacity must be at least 1";
+  }
+
+  if (Number(listing.bathrooms) < 0.5) {
+    missingFields.push("bathrooms");
+    errors.bathrooms = "Bathrooms must be at least 0.5";
+  }
+
+  if (Number(listing.pricePerNight) < 10) {
+    missingFields.push("pricePerNight");
+    errors.pricePerNight = "Base nightly price must be at least $10";
+  }
+
+  if (!listing.photosCount || listing.photosCount < 1) {
+    missingFields.push("photos");
+    errors.photos = "At least one listing photo is required to publish";
+  }
+
+  return {
+    ready: missingFields.length === 0,
+    missingFields,
+    errors,
+  };
+}
+
 

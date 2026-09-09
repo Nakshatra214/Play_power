@@ -11,6 +11,7 @@ import {
   primaryKey,
   pgEnum,
   index,
+  uniqueIndex,
 } from "drizzle-orm/pg-core";
 import { relations } from "drizzle-orm";
 
@@ -109,9 +110,36 @@ export const bookings = pgTable("bookings", {
   status: bookingStatusEnum("status").default("pending").notNull(),
   totalPrice: numeric("total_price", { precision: 10, scale: 2 }).notNull(),
   currency: text("currency").default("USD").notNull(),
+  idempotencyKey: text("idempotency_key"),
+  paymentStatus: text("payment_status").default("pending").notNull(),
+  paymentIntentId: text("payment_intent_id"),
+  paymentExpiresAt: timestamp("payment_expires_at", { withTimezone: true }),
+  paidAt: timestamp("paid_at", { withTimezone: true }),
+  paymentFailureReason: text("payment_failure_reason"),
+  cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
+  refundId: text("refund_id"),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
-});
+}, (table) => [
+  uniqueIndex("idx_bookings_payment_intent_id").on(table.paymentIntentId),
+  index("idx_bookings_payment_expires_at").on(table.paymentExpiresAt),
+]);
+
+export const stripeWebhookEvents = pgTable("stripe_webhook_events", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  stripeEventId: text("stripe_event_id").unique().notNull(),
+  eventType: text("event_type").notNull(),
+  processedAt: timestamp("processed_at", { withTimezone: true }).defaultNow().notNull(),
+  processingStatus: text("processing_status").notNull(),
+  errorMessage: text("error_message"),
+  bookingId: uuid("booking_id").references(() => bookings.id, { onDelete: "set null" }),
+  paymentIntentId: text("payment_intent_id"),
+  payload: jsonb("payload"),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  index("idx_stripe_webhook_events_stripe_id").on(table.stripeEventId),
+  index("idx_stripe_webhook_events_pi_id").on(table.paymentIntentId),
+]);
 
 export const payments = pgTable("payments", {
   id: uuid("id").defaultRandom().primaryKey(),

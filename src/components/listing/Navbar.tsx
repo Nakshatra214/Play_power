@@ -95,10 +95,16 @@ export function Navbar() {
         {/* User profile controls */}
         <div className="flex items-center gap-2 relative">
           <Link
-            href="/login"
+            href={
+              isAuthenticated && (userProfile?.role === "host" || userProfile?.role === "admin")
+                ? "/host"
+                : "/become-host"
+            }
             className="text-sm font-semibold text-[#222222] px-3.5 py-2 rounded-full hover:bg-gray-100 transition-colors hidden md:inline-block"
           >
-            Airbnb your home
+            {isAuthenticated && (userProfile?.role === "host" || userProfile?.role === "admin")
+              ? "Switch to hosting"
+              : "Airbnb your home"}
           </Link>
 
           <button
@@ -137,6 +143,52 @@ export function Navbar() {
                       <p className="font-semibold text-[#222222] truncate">{userProfile?.fullName || "Welcome"}</p>
                       <p className="text-xs text-gray-500 capitalize">{userProfile?.role || "Guest"}</p>
                     </div>
+                    <Link
+                      href="/trips"
+                      onClick={() => setIsMenuOpen(false)}
+                      className="block px-4 py-2.5 hover:bg-gray-50 font-semibold text-[#222222] transition-colors"
+                      role="menuitem"
+                    >
+                      Trips
+                    </Link>
+                    {userProfile?.role === "host" || userProfile?.role === "admin" ? (
+                      <>
+                        <Link
+                          href="/host"
+                          onClick={() => setIsMenuOpen(false)}
+                          className="block px-4 py-2.5 hover:bg-gray-50 text-gray-700 transition-colors"
+                          role="menuitem"
+                        >
+                          Host Dashboard
+                        </Link>
+                        <Link
+                          href="/host/reservations"
+                          onClick={() => setIsMenuOpen(false)}
+                          className="block px-4 py-2.5 hover:bg-gray-50 text-gray-700 transition-colors"
+                          role="menuitem"
+                        >
+                          Host Reservations
+                        </Link>
+                        <Link
+                          href="/host/listings/new"
+                          onClick={() => setIsMenuOpen(false)}
+                          className="block px-4 py-2.5 hover:bg-gray-50 text-gray-700 transition-colors"
+                          role="menuitem"
+                        >
+                          Create a new listing
+                        </Link>
+                      </>
+                    ) : (
+                      <Link
+                        href="/become-host"
+                        onClick={() => setIsMenuOpen(false)}
+                        className="block px-4 py-2.5 hover:bg-gray-50 font-semibold text-[#222222] transition-colors"
+                        role="menuitem"
+                      >
+                        Airbnb your home
+                      </Link>
+                    )}
+                    <div className="border-t border-[#EBEBEB] my-1"></div>
                     <button
                       onClick={handleLogout}
                       className="w-full text-left px-4 py-2.5 hover:bg-gray-50 font-medium text-red-600 transition-colors cursor-pointer"

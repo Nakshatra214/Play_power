@@ -191,3 +191,47 @@ export async function assertOwnership(
     403
   );
 }
+
+/**
+ * Requires the authenticated caller to have 'host' or 'admin' capability.
+ */
+export async function requireHost(): Promise<UserProfile> {
+  return requireRole(["host", "admin"]);
+}
+
+/**
+ * Asserts that a listing exists and is owned by the specified host.
+ * Throws AuthError (404 if listing not found, 403 if owned by another host).
+ */
+export async function assertListingOwnership(
+  listingId: string,
+  hostId: string
+): Promise<{ id: string; hostId: string; status: "draft" | "published" | "archived" }> {
+  const { data: listing, error } = await supabaseAdmin
+    .from("listings")
+    .select("id, host_id, status")
+    .eq("id", listingId)
+    .single();
+
+  if (error || !listing) {
+    throw new AuthError("NOT_FOUND", "Listing not found.", 404);
+  }
+
+  if (listing.host_id !== hostId) {
+    const profile = await getCurrentProfile(hostId);
+    if (profile?.role !== "admin") {
+      throw new AuthError(
+        "FORBIDDEN",
+        "Forbidden: You do not have ownership permission for this listing.",
+        403
+      );
+    }
+  }
+
+  return {
+    id: listing.id,
+    hostId: listing.host_id,
+    status: listing.status,
+  };
+}
+

@@ -1,8 +1,10 @@
 "use client";
 
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useCallback } from "react";
 import { format, differenceInDays } from "date-fns";
-import { Star, ChevronDown, CheckCircle2, Loader2 } from "lucide-react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { Star, ChevronDown, CheckCircle2, Loader2, AlertCircle } from "lucide-react";
 import { Listing, BookingGuestCounts } from "@/lib/types";
 import { formatCurrency, cn } from "@/lib/utils";
 import { GuestSelector } from "./GuestSelector";
@@ -15,7 +17,18 @@ interface BookingCardProps {
   onDateChange: (checkIn: Date | null, checkOut: Date | null) => void;
 }
 
+interface ServerQuote {
+  nights: number;
+  pricePerNight: number;
+  subtotal: number;
+  cleaningFee: number;
+  serviceFee: number;
+  total: number;
+  currency: string;
+}
+
 export function BookingCard({ listing, checkIn, checkOut, onDateChange }: BookingCardProps) {
+  const router = useRouter();
   const [guests, setGuests] = useState<BookingGuestCounts>({
     adults: 2,
     children: 0,
@@ -25,7 +38,19 @@ export function BookingCard({ listing, checkIn, checkOut, onDateChange }: Bookin
   const [isGuestsOpen, setIsGuestsOpen] = useState(false);
   const [isDatePickerOpen, setIsDatePickerOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [confirmedBookingId, setConfirmedBookingId] = useState<string | null>(null);
+  const [unavailableRanges, setUnavailableRanges] = useState<{ checkIn: string; checkOut: string }[]>([]);
+  
+  // Authoritative Quote State
+  const [rawServerQuote, setRawServerQuote] = useState<ServerQuote | null>(null);
+  const [isQuoteLoading, setIsQuoteLoading] = useState(false);
+  const [isAvailable, setIsAvailable] = useState(true);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  
+  // Real Confirmed Booking Record
+  const [confirmedBooking, setConfirmedBooking] = useState<{
+    id: string;
+    totalPrice: number;
+  } | null>(null);
 
   const cardRef = useRef<HTMLDivElement>(null);
 
@@ -41,11 +66,102 @@ export function BookingCard({ listing, checkIn, checkOut, onDateChange }: Bookin
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
-  const totalNights = checkIn && checkOut ? Math.max(1, differenceInDays(checkOut, checkIn)) : 0;
-  const nightlyTotal = totalNights * listing.pricePerNight;
-  const cleaningFee = listing.cleaningFee;
-  const serviceFee = Math.round(nightlyTotal * 0.14) || listing.serviceFee;
-  const totalPrice = nightlyTotal + cleaningFee + serviceFee;
+  const refreshAvailability = useCallback(async () => {
+    try {
+      const res = await fetch(`/api/listings/${listing.id}/availability`);
+      if (res.ok) {
+        const data = await res.json();
+        setUnavailableRanges(data.unavailableRanges || []);
+      }
+    } catch (err) {
+      console.error("Failed to load listing availability:", err);
+    }
+  }, [listing.id]);
+
+  // Fetch listing unavailable ranges on mount or listing change
+  useEffect(() => {
+    let ignore = false;
+    async function load() {
+      try {
+        const res = await fetch(`/api/listings/${listing.id}/availability`);
+        if (res.ok) {
+          const data = await res.json();
+          if (!ignore) {
+            setUnavailableRanges(data.unavailableRanges || []);
+          }
+        }
+      } catch (err) {
+        console.error("Failed to load listing availability:", err);
+      }
+    }
+    load();
+    return () => {
+      ignore = true;
+    };
+  }, [listing.id]);
+
+  // Fetch server-authoritative quote whenever dates change
+  useEffect(() => {
+    if (!checkIn || !checkOut) {
+      return;
+    }
+
+    let isMounted = true;
+    const fetchQuote = async () => {
+      setIsQuoteLoading(true);
+
+      try {
+        const res = await fetch("/api/bookings/quote", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            listingId: listing.id,
+            checkIn: format(checkIn, "yyyy-MM-dd"),
+            checkOut: format(checkOut, "yyyy-MM-dd"),
+            guests,
+          }),
+        });
+
+        const data = await res.json();
+        if (!isMounted) return;
+
+        if (res.ok) {
+          setRawServerQuote(data.quote);
+          setIsAvailable(data.available);
+          if (!data.available) {
+            setErrorMessage("Those dates are no longer available.");
+          } else {
+            setErrorMessage(null);
+          }
+        } else {
+          setErrorMessage(data?.error?.message || "Unable to check dates.");
+          setIsAvailable(false);
+        }
+      } catch (err) {
+        if (!isMounted) return;
+        console.error("Quote fetch error:", err);
+      } finally {
+        if (isMounted) setIsQuoteLoading(false);
+      }
+    };
+
+    fetchQuote();
+
+    return () => {
+      isMounted = false;
+    };
+  }, [listing.id, checkIn, checkOut, guests]);
+
+  const serverQuote = checkIn && checkOut ? rawServerQuote : null;
+
+  // Fallback estimates before server response
+  const estimatedNights = checkIn && checkOut ? Math.max(1, differenceInDays(checkOut, checkIn)) : 0;
+  const nights = serverQuote ? serverQuote.nights : estimatedNights;
+  const pricePerNight = serverQuote ? serverQuote.pricePerNight : listing.pricePerNight;
+  const subtotal = serverQuote ? serverQuote.subtotal : nights * pricePerNight;
+  const cleaningFee = serverQuote ? serverQuote.cleaningFee : listing.cleaningFee;
+  const serviceFee = serverQuote ? serverQuote.serviceFee : Math.round(subtotal * 0.14) || listing.serviceFee;
+  const totalPrice = serverQuote ? serverQuote.total : subtotal + cleaningFee + serviceFee;
 
   const totalGuestCount = guests.adults + guests.children;
   const guestSummary = `${totalGuestCount} guest${totalGuestCount > 1 ? "s" : ""}${
@@ -58,29 +174,55 @@ export function BookingCard({ listing, checkIn, checkOut, onDateChange }: Bookin
       return;
     }
 
+    setErrorMessage(null);
     setIsSubmitting(true);
+
     try {
+      // Generate unique idempotency key for this reservation attempt
+      const idempotencyKey = typeof crypto !== "undefined" && crypto.randomUUID
+        ? crypto.randomUUID()
+        : `idemp-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+
       const res = await fetch("/api/bookings", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "Idempotency-Key": idempotencyKey,
+        },
         body: JSON.stringify({
           listingId: listing.id,
           checkIn: format(checkIn, "yyyy-MM-dd"),
           checkOut: format(checkOut, "yyyy-MM-dd"),
           guests,
-          totalPrice,
         }),
       });
 
       const data = await res.json();
+
+      if (res.status === 401) {
+        router.push(`/login?redirect=/listing/${listing.id}`);
+        return;
+      }
+
       if (res.ok) {
-        setConfirmedBookingId(data.id || "bk-confirmed");
+        setConfirmedBooking({
+          id: data.id,
+          totalPrice: data.totalPrice,
+        });
+        // Refresh availability
+        refreshAvailability();
       } else {
-        alert(data.error || "Failed to create reservation");
+        if (res.status === 409) {
+          setErrorMessage("Those dates are no longer available. Please select different dates.");
+          setIsAvailable(false);
+          refreshAvailability();
+        } else {
+          setErrorMessage(data?.error?.message || "Failed to complete reservation. Please try again.");
+        }
       }
     } catch (err) {
       console.error("Booking error:", err);
-      alert("Something went wrong with the reservation. Please try again.");
+      setErrorMessage("Something went wrong with your reservation. Please try again.");
     } finally {
       setIsSubmitting(false);
     }
@@ -93,7 +235,7 @@ export function BookingCard({ listing, checkIn, checkOut, onDateChange }: Bookin
         <div className="flex items-baseline justify-between mb-6">
           <div>
             <span className="text-[22px] font-bold text-[#222222]">
-              {formatCurrency(listing.pricePerNight)}
+              {formatCurrency(pricePerNight)}
             </span>
             <span className="text-[15px] text-[#717171] ml-1">night</span>
           </div>
@@ -105,6 +247,14 @@ export function BookingCard({ listing, checkIn, checkOut, onDateChange }: Bookin
             <span className="text-[#717171] underline font-medium">{listing.reviewsCount} reviews</span>
           </div>
         </div>
+
+        {/* Error Alert Banner */}
+        {errorMessage && (
+          <div className="mb-4 p-3 bg-rose-50 border border-rose-200 rounded-xl flex items-start gap-2 text-rose-800 text-xs">
+            <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+            <span>{errorMessage}</span>
+          </div>
+        )}
 
         {/* Form Inputs Container */}
         <div className="border border-gray-300 rounded-xl overflow-visible mb-4 divide-y divide-gray-300 relative">
@@ -151,6 +301,7 @@ export function BookingCard({ listing, checkIn, checkOut, onDateChange }: Bookin
               <DateRangePicker
                 checkIn={checkIn}
                 checkOut={checkOut}
+                unavailableRanges={unavailableRanges}
                 onChange={(inDate, outDate) => {
                   onDateChange(inDate, outDate);
                   if (inDate && outDate) {
@@ -210,8 +361,8 @@ export function BookingCard({ listing, checkIn, checkOut, onDateChange }: Bookin
         {/* Reserve Button */}
         <button
           onClick={handleReserve}
-          disabled={isSubmitting}
-          className="w-full py-3.5 px-4 rounded-xl text-white font-semibold text-base btn-airbnb-gradient active:scale-[0.98] transition-all duration-200 shadow-md flex items-center justify-center gap-2 focus:outline-none focus:ring-2 focus:ring-[#FF385C]"
+          disabled={Boolean(isSubmitting || (checkIn && checkOut && !isAvailable))}
+          className="w-full py-3.5 px-4 rounded-xl text-white font-semibold text-base btn-airbnb-gradient active:scale-[0.98] transition-all duration-200 shadow-md flex items-center justify-center gap-2 focus:outline-none focus:ring-2 focus:ring-[#FF385C] disabled:opacity-50 disabled:cursor-not-allowed"
         >
           {isSubmitting ? (
             <>
@@ -220,6 +371,8 @@ export function BookingCard({ listing, checkIn, checkOut, onDateChange }: Bookin
             </>
           ) : !checkIn || !checkOut ? (
             <span>Check availability</span>
+          ) : !isAvailable ? (
+            <span>Dates unavailable</span>
           ) : (
             <span>Reserve</span>
           )}
@@ -229,43 +382,61 @@ export function BookingCard({ listing, checkIn, checkOut, onDateChange }: Bookin
           You won&apos;t be charged yet
         </p>
 
-        {/* Pricing breakdown (when dates selected) */}
-        {totalNights > 0 && (
+        {/* Authoritative Pricing Breakdown */}
+        {nights > 0 && isAvailable && (
           <div className="mt-5 pt-5 border-t border-[#EBEBEB] space-y-3 text-[15px] text-[#222222]">
-            <div className="flex items-center justify-between">
-              <span className="underline">
-                {formatCurrency(listing.pricePerNight)} x {totalNights} night{totalNights > 1 ? "s" : ""}
-              </span>
-              <span>{formatCurrency(nightlyTotal)}</span>
-            </div>
+            {isQuoteLoading ? (
+              <div className="flex items-center justify-center py-4 text-xs text-gray-500 gap-2">
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                <span>Calculating authoritative price...</span>
+              </div>
+            ) : (
+              <>
+                <div className="flex items-center justify-between">
+                  <span className="underline">
+                    {formatCurrency(pricePerNight)} x {nights} night{nights > 1 ? "s" : ""}
+                  </span>
+                  <span>{formatCurrency(subtotal)}</span>
+                </div>
 
-            <div className="flex items-center justify-between">
-              <span className="underline">Cleaning fee</span>
-              <span>{formatCurrency(cleaningFee)}</span>
-            </div>
+                <div className="flex items-center justify-between">
+                  <span className="underline">Cleaning fee</span>
+                  <span>{formatCurrency(cleaningFee)}</span>
+                </div>
 
-            <div className="flex items-center justify-between">
-              <span className="underline">Airbnb service fee</span>
-              <span>{formatCurrency(serviceFee)}</span>
-            </div>
+                <div className="flex items-center justify-between">
+                  <span className="underline">Airbnb service fee</span>
+                  <span>{formatCurrency(serviceFee)}</span>
+                </div>
 
-            <div className="pt-4 border-t border-[#EBEBEB] flex items-center justify-between font-bold text-base text-[#222222]">
-              <span>Total before taxes</span>
-              <span>{formatCurrency(totalPrice)}</span>
-            </div>
+                <div className="pt-4 border-t border-[#EBEBEB] flex items-center justify-between font-bold text-base text-[#222222]">
+                  <span>Total before taxes</span>
+                  <span>{formatCurrency(totalPrice)}</span>
+                </div>
+              </>
+            )}
           </div>
         )}
 
-        {/* Confirmed Booking Toast / Banner */}
-        {confirmedBookingId && (
-          <div className="mt-4 p-4 bg-emerald-50 border border-emerald-200 rounded-xl text-emerald-900 animate-scale-up space-y-1">
+        {/* Confirmed Real Booking Toast / Action Banner */}
+        {confirmedBooking && (
+          <div className="mt-5 p-4 bg-emerald-50 border border-emerald-200 rounded-xl text-emerald-900 animate-scale-up space-y-3">
             <div className="flex items-center gap-2 font-semibold text-sm text-emerald-800">
-              <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-              <span>Reservation Confirmed!</span>
+              <CheckCircle2 className="w-5 h-5 text-emerald-600" />
+              <span>Booking Confirmed!</span>
             </div>
             <p className="text-xs text-emerald-700">
-              Booking code: <span className="font-mono font-bold">{confirmedBookingId}</span>. A confirmation email has been sent.
+              Reservation code: <span className="font-mono font-bold">{confirmedBooking.id}</span>.
+              Your stay is saved to your account.
             </p>
+            <div className="pt-2 flex items-center gap-2">
+              <Link
+                href="/trips"
+                className="w-full text-center py-2 px-3 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs rounded-lg transition-colors shadow-sm"
+              >
+                View in Trips
+              </Link>
+            </div>
           </div>
         )}
       </div>
@@ -276,7 +447,7 @@ export function BookingCard({ listing, checkIn, checkOut, onDateChange }: Bookin
           <Star className="w-4 h-4 fill-[#FF385C] stroke-[#FF385C]" />
         </div>
         <p className="text-xs text-[#222222]">
-          <span className="font-semibold">This is a rare find.</span> Nilima &amp; Marc&apos;s place on Airbnb is usually fully booked.
+          <span className="font-semibold">This is a rare find.</span> This property is usually fully booked.
         </p>
       </div>
     </div>

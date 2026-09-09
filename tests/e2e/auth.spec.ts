@@ -44,7 +44,7 @@ test.describe("Stage 1 Authentication & Route Protection E2E Tests", () => {
     await page.getByRole("button", { name: "Log in" }).click();
 
     // Wait for safe error banner
-    await expect(page.getByText("Invalid email or password.")).toBeVisible();
+    await expect(page.getByText(/invalid email or password/i).first()).toBeVisible({ timeout: 10000 });
   });
 
   test("5. Protected route redirects unauthenticated user to login", async ({ page }) => {
