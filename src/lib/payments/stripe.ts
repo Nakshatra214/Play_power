@@ -24,7 +24,6 @@ export function getStripeClient(): Stripe {
   }
 
   stripeInstance = new Stripe(secretKey, {
-    apiVersion: "2026-02-25.acacia" as any,
     appInfo: {
       name: "PlayPower Airbnb Marketplace",
       version: "1.0.0",

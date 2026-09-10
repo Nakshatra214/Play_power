@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { getCurrentUser, AuthError } from "@/lib/auth/server";
+import { getCurrentUser, assertNotSuspended, AuthError } from "@/lib/auth/server";
 import {
   bookingIntentSchema,
   formatZodError,
@@ -32,6 +32,8 @@ export async function POST(request: Request) {
         { status: 401 }
       );
     }
+
+    await assertNotSuspended(user.id);
 
     // 2. Rate Limiting Check (10 booking requests per minute per user)
     const rateLimit = await bookingRateLimiter.check(user.id, 10, 60_000);

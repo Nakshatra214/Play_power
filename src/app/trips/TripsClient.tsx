@@ -154,10 +154,15 @@ export function TripsClient({ initialBookings }: TripsClientProps) {
                       </div>
                     )}
                     <div className="absolute top-3 right-3">
-                      {booking.status === "confirmed" ? (
+                      {booking.paymentStatus === "refunded" || (booking.status === "cancelled" && booking.refundId) ? (
+                        <span className="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1 rounded-full bg-purple-700 text-white shadow-sm">
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          <span>Refunded</span>
+                        </span>
+                      ) : booking.status === "confirmed" ? (
                         <span className="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1 rounded-full bg-emerald-600 text-white shadow-sm">
                           <CheckCircle2 className="w-3.5 h-3.5" />
-                          <span>Confirmed</span>
+                          <span>Confirmed & Paid</span>
                         </span>
                       ) : booking.status === "cancelled" ? (
                         <span className="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1 rounded-full bg-gray-700 text-white shadow-sm">
@@ -167,7 +172,7 @@ export function TripsClient({ initialBookings }: TripsClientProps) {
                       ) : (
                         <span className="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1 rounded-full bg-amber-500 text-white shadow-sm">
                           <Clock className="w-3.5 h-3.5" />
-                          <span className="capitalize">{booking.status}</span>
+                          <span>Pending Payment</span>
                         </span>
                       )}
                     </div>

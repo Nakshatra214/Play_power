@@ -20,6 +20,7 @@ test.describe("Stage 1 Authentication & Route Protection E2E Tests", () => {
 
     // Back to listing link
     await page.getByRole("link", { name: /back to listing/i }).click();
+    await page.waitForURL("/", { timeout: 15000 });
     await expect(page).toHaveURL("/");
   });
 

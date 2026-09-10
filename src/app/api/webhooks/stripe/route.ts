@@ -17,7 +17,7 @@ export async function POST(request: Request) {
   let rawBody: string;
   try {
     rawBody = await request.text();
-  } catch (err: any) {
+  } catch (err: unknown) {
     console.error("Failed to read raw webhook body:", err);
     return NextResponse.json(
       { error: "Could not read raw request body." },
@@ -40,11 +40,12 @@ export async function POST(request: Request) {
       isDuplicate: result.isDuplicate || false,
       eventType: result.eventType,
     });
-  } catch (error: any) {
+  } catch (error: unknown) {
     const errorMessage = error instanceof Error ? error.message : "Webhook processing error.";
     console.error("Stripe webhook processing error:", errorMessage);
 
-    if (errorMessage.includes("Signature Verification Failed") || errorMessage.includes("Missing Stripe signature")) {
+    const lowerMsg = errorMessage.toLowerCase();
+    if (lowerMsg.includes("signature") || lowerMsg.includes("verification failed")) {
       return NextResponse.json(
         { error: errorMessage },
         { status: 400 }

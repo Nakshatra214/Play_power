@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireHost } from "@/lib/auth/server";
+import { requireHost, assertNotSuspended } from "@/lib/auth/server";
 import { hostRateLimiter } from "@/lib/security/rate-limiter";
 import { publishListing } from "@/lib/data/host-listings";
 import { handleHostApiError } from "@/lib/api/error-response";
@@ -12,6 +12,7 @@ export async function POST(_request: NextRequest, { params }: RouteContext) {
   try {
     const { id } = await params;
     const profile = await requireHost();
+    await assertNotSuspended(profile);
 
     const rateCheck = await hostRateLimiter.check(`host-publish:${profile.id}`, 20, 60_000);
     if (!rateCheck.allowed) {

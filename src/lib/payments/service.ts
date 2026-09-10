@@ -5,6 +5,7 @@ import { toMinorUnits } from "./pricing";
 import { assertValidPaymentTransition, isRefundEligible } from "./lifecycle";
 import { calculateBookingQuote } from "@/lib/booking/pricing";
 import { BookingError } from "@/lib/data/bookings";
+import { createNotification } from "@/lib/data/notifications";
 import Stripe from "stripe";
 
 export interface CreatePaymentIntentResult {
@@ -258,9 +259,10 @@ export async function processStripeWebhookEvent(
 
   try {
     event = stripeClient.webhooks.constructEvent(rawBody, signature, webhookSecret);
-  } catch (err: any) {
-    console.error("Stripe webhook signature verification failed:", err.message);
-    throw new Error(`Webhook Signature Verification Failed: ${err.message}`);
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : "Unknown verification error";
+    console.error("Stripe webhook signature verification failed:", msg);
+    throw new Error(`Webhook Signature Verification Failed: ${msg}`);
   }
 
   // 1. Idempotency check: has this event already been processed?
@@ -281,7 +283,7 @@ export async function processStripeWebhookEvent(
       stripe_event_id: event.id,
       event_type: event.type,
       processing_status: "processing",
-      payload: event as any,
+      payload: event as unknown as Record<string, unknown>,
     });
   }
 
@@ -321,13 +323,14 @@ export async function processStripeWebhookEvent(
       .eq("stripe_event_id", event.id);
 
     return { success: true, eventType: event.type };
-  } catch (err: any) {
+  } catch (err: unknown) {
+    const errorMsg = err instanceof Error ? err.message : "Unknown processing error";
     console.error(`Error processing Stripe event ${event.id}:`, err);
     await supabaseAdmin
       .from("stripe_webhook_events")
       .update({
         processing_status: "failed",
-        error_message: err.message || "Unknown processing error",
+        error_message: errorMsg,
       })
       .eq("stripe_event_id", event.id);
 
@@ -343,7 +346,24 @@ async function handlePaymentIntentSucceeded(paymentIntent: Stripe.PaymentIntent)
   const paymentIntentId = paymentIntent.id;
 
   // Query booking either by metadata or by payment_intent_id
-  let query = supabaseAdmin.from("bookings").select("id, total_price, currency, status, payment_status");
+  let query = supabaseAdmin
+    .from("bookings")
+    .select(
+      `
+      id,
+      guest_id,
+      listing_id,
+      total_price,
+      currency,
+      status,
+      payment_status,
+      listings:listing_id (
+        id,
+        host_id,
+        title
+      )
+    `
+    );
   if (bookingId) {
     query = query.eq("id", bookingId);
   } else {
@@ -369,6 +389,13 @@ async function handlePaymentIntentSucceeded(paymentIntent: Stripe.PaymentIntent)
       `Amount mismatch for booking ${booking.id}: Stripe received ${paymentIntent.amount}, expected ${bookingMinorUnits}`
     );
     throw new Error("PaymentIntent amount does not match authoritative booking amount.");
+  }
+  // Validate state transition
+  if (booking.payment_status && booking.payment_status !== "succeeded") {
+    assertValidPaymentTransition(
+      booking.payment_status as "pending" | "processing" | "succeeded" | "failed" | "cancelled" | "refunded",
+      "succeeded"
+    );
   }
 
   // Atomically update booking status to confirmed and payment to succeeded
@@ -398,6 +425,32 @@ async function handlePaymentIntentSucceeded(paymentIntent: Stripe.PaymentIntent)
       updated_at: now,
     })
     .eq("booking_id", booking.id);
+
+  // Dispatch idempotent in-app notifications
+  if (booking.guest_id) {
+    await createNotification({
+      userId: booking.guest_id,
+      type: "booking_confirmed",
+      title: "Booking Confirmed & Paid",
+      body: "Your reservation has been confirmed and payment processed successfully.",
+      href: `/trips/${booking.id}`,
+      idempotencyKey: `notif_paid_guest_${booking.id}`,
+      metadata: { bookingId: booking.id },
+    }).catch((err) => console.warn("Could not dispatch guest notification:", err));
+  }
+
+  const rawListing = Array.isArray(booking.listings) ? booking.listings[0] : booking.listings;
+  if (rawListing?.host_id) {
+    await createNotification({
+      userId: rawListing.host_id,
+      type: "booking_confirmed",
+      title: "New Reservation Confirmed",
+      body: `A new reservation has been confirmed for "${rawListing.title}".`,
+      href: "/host/reservations",
+      idempotencyKey: `notif_paid_host_${booking.id}`,
+      metadata: { bookingId: booking.id, listingId: rawListing.id },
+    }).catch((err) => console.warn("Could not dispatch host notification:", err));
+  }
 }
 
 /**
@@ -552,6 +605,13 @@ export async function createStripeRefund(
     return { success: true, refundId: booking.refund_id };
   }
 
+  if (
+    booking.payment_status === "succeeded" &&
+    !isRefundEligible(booking.status, booking.payment_status as "succeeded")
+  ) {
+    throw new BookingError("REFUND_NOT_ELIGIBLE", "This booking is not eligible for refund.", 400);
+  }
+
   let refundId: string | null = null;
 
   // If booking was paid through Stripe, issue refund via Stripe API
@@ -625,3 +685,121 @@ export async function expirePendingBookings(): Promise<number> {
 
   return ids.length;
 }
+
+/**
+ * Authoritatively confirms a booking payment in Demo / Sandbox mode.
+ * Strictly verifies authenticated guest ownership, active hold validity,
+ * and atomically updates PostgreSQL status, payment record, and notifications.
+ */
+export async function confirmDemoBookingPayment(
+  bookingId: string,
+  guestId: string
+): Promise<{ success: boolean; bookingId: string }> {
+  // 1. Retrieve booking
+  const { data: booking, error } = await supabaseAdmin
+    .from("bookings")
+    .select(`
+      id,
+      guest_id,
+      listing_id,
+      total_price,
+      currency,
+      status,
+      payment_status,
+      payment_expires_at,
+      listings:listing_id (
+        id,
+        host_id,
+        title
+      )
+    `)
+    .eq("id", bookingId)
+    .single();
+
+  if (error || !booking) {
+    throw new BookingError("BOOKING_NOT_FOUND", "The requested booking does not exist.", 404);
+  }
+
+  // 2. Ownership verification
+  if (booking.guest_id !== guestId) {
+    throw new BookingError("UNAUTHORIZED", "You are not authorized to pay for this booking.", 403);
+  }
+
+  // 3. Status checks
+  if (booking.status === "confirmed" && booking.payment_status === "succeeded") {
+    return { success: true, bookingId: booking.id };
+  }
+
+  if (booking.status === "cancelled") {
+    throw new BookingError("BOOKING_CANCELLED", "Cannot pay for a cancelled booking.", 409);
+  }
+
+  // 4. Hold expiration check
+  const now = new Date();
+  if (booking.payment_expires_at && new Date(booking.payment_expires_at) <= now) {
+    throw new BookingError("HOLD_EXPIRED", "The reservation payment hold has expired.", 410);
+  }
+
+  const syntheticPaymentIntentId = `pi_demo_${booking.id.replace(/-/g, "").slice(0, 20)}`;
+  const nowIso = now.toISOString();
+
+  // 5. Atomically update booking to confirmed & succeeded
+  const { error: updateError } = await supabaseAdmin
+    .from("bookings")
+    .update({
+      status: "confirmed",
+      payment_status: "succeeded",
+      payment_intent_id: syntheticPaymentIntentId,
+      paid_at: nowIso,
+      updated_at: nowIso,
+    })
+    .eq("id", booking.id);
+
+  if (updateError) {
+    throw new Error(`Database error confirming booking: ${updateError.message}`);
+  }
+
+  // 6. Record payment in payments table
+  await supabaseAdmin
+    .from("payments")
+    .upsert(
+      {
+        booking_id: booking.id,
+        amount: booking.total_price,
+        currency: booking.currency || "USD",
+        status: "succeeded",
+        provider_payment_id: syntheticPaymentIntentId,
+        updated_at: nowIso,
+      },
+      { onConflict: "booking_id" }
+    );
+
+  // 7. Dispatch in-app notifications
+  if (booking.guest_id) {
+    await createNotification({
+      userId: booking.guest_id,
+      type: "booking_confirmed",
+      title: "Reservation Confirmed!",
+      body: "Your reservation has been confirmed and simulated payment processed successfully.",
+      href: `/trips/${booking.id}`,
+      idempotencyKey: `notif_demo_paid_guest_${booking.id}`,
+      metadata: { bookingId: booking.id },
+    }).catch((err) => console.warn("Could not dispatch guest notification:", err));
+  }
+
+  const rawListing = Array.isArray(booking.listings) ? booking.listings[0] : booking.listings;
+  if (rawListing?.host_id) {
+    await createNotification({
+      userId: rawListing.host_id,
+      type: "booking_confirmed",
+      title: "New Reservation Confirmed",
+      body: `A new reservation has been confirmed for "${rawListing.title}".`,
+      href: "/host/reservations",
+      idempotencyKey: `notif_demo_paid_host_${booking.id}`,
+      metadata: { bookingId: booking.id, listingId: rawListing.id },
+    }).catch((err) => console.warn("Could not dispatch host notification:", err));
+  }
+
+  return { success: true, bookingId: booking.id };
+}
+

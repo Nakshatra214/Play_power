@@ -26,6 +26,9 @@ export const notificationTypeEnum = pgEnum("notification_type", [
   "payment_failed",
   "new_review",
   "listing_published",
+  "new_message",
+  "payment_succeeded",
+  "booking_created",
 ]);
 
 // Tables
@@ -37,9 +40,14 @@ export const profiles = pgTable("profiles", {
   bio: text("bio"),
   role: userRoleEnum("role").default("guest").notNull(),
   isSuperhost: boolean("is_superhost").default(false).notNull(),
+  isSuspended: boolean("is_suspended").default(false).notNull(),
+  suspendedAt: timestamp("suspended_at", { withTimezone: true }),
+  suspensionReason: text("suspension_reason"),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
-});
+}, (table) => [
+  index("idx_profiles_role_suspended").on(table.role, table.isSuspended),
+]);
 
 export const listings = pgTable("listings", {
   id: uuid("id").defaultRandom().primaryKey(),
@@ -160,8 +168,26 @@ export const reviews = pgTable("reviews", {
   authorId: uuid("author_id").notNull().references(() => profiles.id, { onDelete: "restrict" }),
   rating: integer("rating").notNull(),
   comment: text("comment"),
+  isHidden: boolean("is_hidden").default(false).notNull(),
+  hiddenAt: timestamp("hidden_at", { withTimezone: true }),
+  hiddenReason: text("hidden_reason"),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
-});
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  index("idx_reviews_listing_id").on(table.listingId),
+  index("idx_reviews_author_id").on(table.authorId),
+  index("idx_reviews_is_hidden").on(table.isHidden),
+]);
+
+export const wishlistItems = pgTable("wishlist_items", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  userId: uuid("user_id").notNull().references(() => profiles.id, { onDelete: "cascade" }),
+  listingId: uuid("listing_id").notNull().references(() => listings.id, { onDelete: "cascade" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  uniqueIndex("idx_wishlist_items_user_listing").on(table.userId, table.listingId),
+  index("idx_wishlist_items_user_id").on(table.userId),
+]);
 
 export const favorites = pgTable("favorites", {
   userId: uuid("user_id").notNull().references(() => profiles.id, { onDelete: "cascade" }),
@@ -171,16 +197,47 @@ export const favorites = pgTable("favorites", {
   primaryKey({ columns: [table.userId, table.listingId] }),
 ]);
 
+export const conversations = pgTable("conversations", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  listingId: uuid("listing_id").notNull().references(() => listings.id, { onDelete: "cascade" }),
+  bookingId: uuid("booking_id").references(() => bookings.id, { onDelete: "set null" }),
+  guestId: uuid("guest_id").notNull().references(() => profiles.id, { onDelete: "cascade" }),
+  hostId: uuid("host_id").notNull().references(() => profiles.id, { onDelete: "cascade" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  uniqueIndex("idx_conversations_listing_guest").on(table.listingId, table.guestId),
+  index("idx_conversations_guest_id").on(table.guestId),
+  index("idx_conversations_host_id").on(table.hostId),
+]);
+
+export const messages = pgTable("messages", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  conversationId: uuid("conversation_id").notNull().references(() => conversations.id, { onDelete: "cascade" }),
+  senderId: uuid("sender_id").notNull().references(() => profiles.id, { onDelete: "cascade" }),
+  body: text("body").notNull(),
+  readAt: timestamp("read_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  index("idx_messages_conversation_created").on(table.conversationId, table.createdAt),
+  index("idx_messages_sender_id").on(table.senderId),
+]);
+
 export const notifications = pgTable("notifications", {
   id: uuid("id").defaultRandom().primaryKey(),
   userId: uuid("user_id").notNull().references(() => profiles.id, { onDelete: "cascade" }),
   type: notificationTypeEnum("type").notNull(),
   title: text("title").notNull(),
   body: text("body"),
+  href: text("href"),
+  idempotencyKey: text("idempotency_key"),
   isRead: boolean("is_read").default(false).notNull(),
   metadata: jsonb("metadata"),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
-});
+}, (table) => [
+  index("idx_notifications_user_created").on(table.userId, table.createdAt),
+  uniqueIndex("idx_notifications_user_idempotency").on(table.userId, table.idempotencyKey),
+]);
 
 export const auditLogs = pgTable("audit_logs", {
   id: uuid("id").defaultRandom().primaryKey(),
@@ -191,7 +248,30 @@ export const auditLogs = pgTable("audit_logs", {
   oldData: jsonb("old_data"),
   newData: jsonb("new_data"),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
-});
+}, (table) => [
+  index("idx_audit_logs_actor").on(table.actorId),
+  index("idx_audit_logs_created_at").on(table.createdAt),
+  index("idx_audit_logs_table_record").on(table.tableName, table.recordId),
+]);
+
+export const reports = pgTable("reports", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  reporterId: uuid("reporter_id").notNull().references(() => profiles.id, { onDelete: "cascade" }),
+  targetType: text("target_type").notNull(),
+  targetId: uuid("target_id").notNull(),
+  reason: text("reason").notNull(),
+  description: text("description"),
+  status: text("status").default("open").notNull(),
+  assignedTo: uuid("assigned_to").references(() => profiles.id, { onDelete: "set null" }),
+  resolutionNotes: text("resolution_notes"),
+  resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  index("idx_reports_status_created").on(table.status, table.createdAt),
+  index("idx_reports_reporter_id").on(table.reporterId),
+  index("idx_reports_target").on(table.targetType, table.targetId),
+]);
 
 // Relations
 export const listingsRelations = relations(listings, ({ one, many }) => ({
@@ -219,6 +299,38 @@ export const bookingsRelations = relations(bookings, ({ one }) => ({
   review: one(reviews, { fields: [bookings.id], references: [reviews.bookingId] }),
 }));
 
+export const favoritesRelations = relations(favorites, ({ one }) => ({
+  user: one(profiles, { fields: [favorites.userId], references: [profiles.id] }),
+  listing: one(listings, { fields: [favorites.listingId], references: [listings.id] }),
+}));
+
+export const wishlistItemsRelations = relations(wishlistItems, ({ one }) => ({
+  user: one(profiles, { fields: [wishlistItems.userId], references: [profiles.id] }),
+  listing: one(listings, { fields: [wishlistItems.listingId], references: [listings.id] }),
+}));
+
+export const conversationsRelations = relations(conversations, ({ one, many }) => ({
+  listing: one(listings, { fields: [conversations.listingId], references: [listings.id] }),
+  booking: one(bookings, { fields: [conversations.bookingId], references: [bookings.id] }),
+  guest: one(profiles, { fields: [conversations.guestId], references: [profiles.id] }),
+  host: one(profiles, { fields: [conversations.hostId], references: [profiles.id] }),
+  messages: many(messages),
+}));
+
+export const messagesRelations = relations(messages, ({ one }) => ({
+  conversation: one(conversations, { fields: [messages.conversationId], references: [conversations.id] }),
+  sender: one(profiles, { fields: [messages.senderId], references: [profiles.id] }),
+}));
+
+export const auditLogsRelations = relations(auditLogs, ({ one }) => ({
+  actor: one(profiles, { fields: [auditLogs.actorId], references: [profiles.id] }),
+}));
+
+export const reportsRelations = relations(reports, ({ one }) => ({
+  reporter: one(profiles, { fields: [reports.reporterId], references: [profiles.id] }),
+  assignee: one(profiles, { fields: [reports.assignedTo], references: [profiles.id] }),
+}));
+
 // Inferred TypeScript Types
 export type Profile = typeof profiles.$inferSelect;
 export type NewProfile = typeof profiles.$inferInsert;
@@ -231,6 +343,12 @@ export type NewBookingRecord = typeof bookings.$inferInsert;
 export type PaymentRecord = typeof payments.$inferSelect;
 export type ReviewRecord = typeof reviews.$inferSelect;
 export type FavoriteRecord = typeof favorites.$inferSelect;
+export type WishlistItemRecord = typeof wishlistItems.$inferSelect;
+export type ConversationRecord = typeof conversations.$inferSelect;
+export type MessageRecord = typeof messages.$inferSelect;
 export type NotificationRecord = typeof notifications.$inferSelect;
 export type AuditLogRecord = typeof auditLogs.$inferSelect;
+export type ReportRecord = typeof reports.$inferSelect;
+export type NewReportRecord = typeof reports.$inferInsert;
+
 

@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { Star, ImageOff } from "lucide-react";
 import { ListingSearchResult } from "@/lib/types";
+import { FavoriteButton } from "@/components/listing/FavoriteButton";
 
 interface ListingCardProps {
   listing: ListingSearchResult;
@@ -20,6 +21,12 @@ export function ListingCard({ listing }: ListingCardProps) {
     <article className="group flex flex-col cursor-pointer relative">
       {/* Image Container */}
       <div className="relative aspect-square w-full overflow-hidden rounded-2xl bg-gray-100 mb-3">
+        {/* Favorite Heart Button */}
+        <FavoriteButton
+          listingId={listing.id}
+          className="absolute top-2 right-2 z-10 text-white drop-shadow-md"
+        />
+
         <Link
           href={`/listing/${listing.id}`}
           className="block w-full h-full focus:outline-none focus:ring-2 focus:ring-black rounded-2xl"

@@ -1,7 +1,7 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
-const PROTECTED_PREFIXES = ["/account", "/trips", "/host", "/profile"];
+const PROTECTED_PREFIXES = ["/account", "/trips", "/host", "/profile", "/admin", "/messages", "/wishlist"];
 
 export async function middleware(request: NextRequest) {
   let supabaseResponse = NextResponse.next({

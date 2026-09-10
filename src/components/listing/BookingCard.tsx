@@ -9,6 +9,7 @@ import { Listing, BookingGuestCounts } from "@/lib/types";
 import { formatCurrency, cn } from "@/lib/utils";
 import { GuestSelector } from "./GuestSelector";
 import { DateRangePicker } from "./DateRangePicker";
+import { StripePaymentModal } from "../payments/StripePaymentModal";
 
 interface BookingCardProps {
   listing: Listing;
@@ -50,6 +51,16 @@ export function BookingCard({ listing, checkIn, checkOut, onDateChange }: Bookin
   const [confirmedBooking, setConfirmedBooking] = useState<{
     id: string;
     totalPrice: number;
+  } | null>(null);
+
+  // Stripe Payment Modal State
+  const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false);
+  const [pendingBookingData, setPendingBookingData] = useState<{
+    id: string;
+    clientSecret: string | null;
+    expiresAt: string | null;
+    totalPrice: number;
+    currency: string;
   } | null>(null);
 
   const cardRef = useRef<HTMLDivElement>(null);
@@ -205,11 +216,14 @@ export function BookingCard({ listing, checkIn, checkOut, onDateChange }: Bookin
       }
 
       if (res.ok) {
-        setConfirmedBooking({
+        setPendingBookingData({
           id: data.id,
+          clientSecret: data.clientSecret,
+          expiresAt: data.paymentExpiresAt,
           totalPrice: data.totalPrice,
+          currency: data.currency || "USD",
         });
-        // Refresh availability
+        setIsPaymentModalOpen(true);
         refreshAvailability();
       } else {
         if (res.status === 409) {
@@ -450,6 +464,27 @@ export function BookingCard({ listing, checkIn, checkOut, onDateChange }: Bookin
           <span className="font-semibold">This is a rare find.</span> This property is usually fully booked.
         </p>
       </div>
+
+      {/* Stripe Payment Checkout Modal */}
+      {pendingBookingData && (
+        <StripePaymentModal
+          isOpen={isPaymentModalOpen}
+          onClose={() => setIsPaymentModalOpen(false)}
+          bookingId={pendingBookingData.id}
+          clientSecret={pendingBookingData.clientSecret}
+          totalPrice={pendingBookingData.totalPrice}
+          currency={pendingBookingData.currency}
+          expiresAt={pendingBookingData.expiresAt}
+          onSuccess={(bookingId) => {
+            setConfirmedBooking({
+              id: bookingId,
+              totalPrice: pendingBookingData.totalPrice,
+            });
+            setIsPaymentModalOpen(false);
+            refreshAvailability();
+          }}
+        />
+      )}
     </div>
   );
 }

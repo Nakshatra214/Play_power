@@ -110,7 +110,7 @@ interface DbReview {
 
     const avgRating = reviews.length > 0
       ? Number((reviews.reduce((acc, r) => acc + r.rating, 0) / reviews.length).toFixed(2))
-      : 4.97;
+      : 5.0;
 
     return {
       id: listingData.id,

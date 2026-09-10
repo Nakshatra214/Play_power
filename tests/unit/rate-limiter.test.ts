@@ -1,49 +1,72 @@
-import { describe, it, expect } from "vitest";
-import { MemoryRateLimiter } from "@/lib/security/rate-limiter";
+import { describe, it, expect, beforeEach } from 'vitest';
+import { MemoryRateLimiter } from '@/lib/security/rate-limiter';
 
-describe("Stage 1 Security: MemoryRateLimiter", () => {
-  it("allows requests under the rate limit quota", async () => {
-    const limiter = new MemoryRateLimiter();
-    const key = "user-test-1";
+describe('MemoryRateLimiter', () => {
+  let limiter: MemoryRateLimiter;
 
-    const res1 = await limiter.check(key, 3, 1000);
-    expect(res1.allowed).toBe(true);
-    expect(res1.remaining).toBe(2);
-
-    const res2 = await limiter.check(key, 3, 1000);
-    expect(res2.allowed).toBe(true);
-    expect(res2.remaining).toBe(1);
-
-    const res3 = await limiter.check(key, 3, 1000);
-    expect(res3.allowed).toBe(true);
-    expect(res3.remaining).toBe(0);
+  beforeEach(() => {
+    limiter = new MemoryRateLimiter();
   });
 
-  it("blocks requests that exceed the rate limit quota", async () => {
-    const limiter = new MemoryRateLimiter();
-    const key = "user-test-2";
+  it('allows requests up to the max limit', async () => {
+    const limit = 3;
+    const windowMs = 1000;
 
-    await limiter.check(key, 2, 1000);
-    await limiter.check(key, 2, 1000);
+    const r1 = await limiter.check('user_test', limit, windowMs);
+    expect(r1.allowed).toBe(true);
+    expect(r1.remaining).toBe(2);
 
-    const blocked = await limiter.check(key, 2, 1000);
+    const r2 = await limiter.check('user_test', limit, windowMs);
+    expect(r2.allowed).toBe(true);
+    expect(r2.remaining).toBe(1);
+
+    const r3 = await limiter.check('user_test', limit, windowMs);
+    expect(r3.allowed).toBe(true);
+    expect(r3.remaining).toBe(0);
+  });
+
+  it('blocks requests exceeding the max limit', async () => {
+    const limit = 3;
+    const windowMs = 1000;
+
+    await limiter.check('user_test', limit, windowMs);
+    await limiter.check('user_test', limit, windowMs);
+    await limiter.check('user_test', limit, windowMs);
+
+    const blocked = await limiter.check('user_test', limit, windowMs);
     expect(blocked.allowed).toBe(false);
     expect(blocked.remaining).toBe(0);
     expect(blocked.resetMs).toBeGreaterThan(0);
   });
 
-  it("isolates rate limit quotas across different keys", async () => {
-    const limiter = new MemoryRateLimiter();
-    const keyA = "user-A";
-    const keyB = "user-B";
+  it('maintains independent rate limits for different identifiers', async () => {
+    const limit = 3;
+    const windowMs = 1000;
 
-    // Exhaust keyA
-    await limiter.check(keyA, 1, 1000);
-    const keyABlocked = await limiter.check(keyA, 1, 1000);
-    expect(keyABlocked.allowed).toBe(false);
+    await limiter.check('user_a', limit, windowMs);
+    await limiter.check('user_a', limit, windowMs);
+    await limiter.check('user_a', limit, windowMs);
 
-    // keyB should remain unaffected
-    const keyBResult = await limiter.check(keyB, 1, 1000);
-    expect(keyBResult.allowed).toBe(true);
+    const blockedA = await limiter.check('user_a', limit, windowMs);
+    expect(blockedA.allowed).toBe(false);
+
+    const allowedB = await limiter.check('user_b', limit, windowMs);
+    expect(allowedB.allowed).toBe(true);
+    expect(allowedB.remaining).toBe(2);
+  });
+
+  it('resets count after clearing', async () => {
+    const limit = 3;
+    const windowMs = 1000;
+
+    await limiter.check('user_test', limit, windowMs);
+    await limiter.check('user_test', limit, windowMs);
+    await limiter.check('user_test', limit, windowMs);
+
+    limiter.clear('user_test');
+
+    const reset = await limiter.check('user_test', limit, windowMs);
+    expect(reset.allowed).toBe(true);
+    expect(reset.remaining).toBe(2);
   });
 });

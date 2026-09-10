@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { getCurrentUser } from "@/lib/auth/server";
+import { getCurrentUser, assertNotSuspended, AuthError } from "@/lib/auth/server";
 import { bookingRateLimiter } from "@/lib/security/rate-limiter";
 import { createPaymentIntentForBooking } from "@/lib/payments/service";
 import { BookingError } from "@/lib/data/bookings";
@@ -30,6 +30,8 @@ export async function POST(request: Request) {
         { status: 401 }
       );
     }
+
+    await assertNotSuspended(user.id);
 
     // 2. Rate Limiting
     const rateLimit = await bookingRateLimiter.check(user.id, 15, 60_000);
@@ -75,6 +77,13 @@ export async function POST(request: Request) {
       expiresAt: result.expiresAt,
     });
   } catch (error: unknown) {
+    if (error instanceof AuthError) {
+      return NextResponse.json(
+        { error: { code: error.code, message: error.message } },
+        { status: error.statusCode }
+      );
+    }
+
     if (error instanceof BookingError) {
       return NextResponse.json(
         {

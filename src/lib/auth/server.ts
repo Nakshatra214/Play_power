@@ -18,11 +18,15 @@ export class AuthError extends Error {
 export interface UserProfile {
   id: string;
   fullName: string;
+  displayName?: string;
   avatarUrl: string | null;
   phone: string | null;
   bio: string | null;
   role: "guest" | "host" | "admin";
   isSuperhost: boolean;
+  isSuspended?: boolean;
+  suspendedAt?: string | null;
+  suspensionReason?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -129,6 +133,9 @@ export async function getCurrentProfile(userId?: string): Promise<UserProfile | 
     bio: profile.bio,
     role: profile.role,
     isSuperhost: profile.is_superhost,
+    isSuspended: profile.is_suspended ?? false,
+    suspendedAt: profile.suspended_at ?? null,
+    suspensionReason: profile.suspension_reason ?? null,
     createdAt: profile.created_at,
     updatedAt: profile.updated_at,
   };
@@ -197,6 +204,31 @@ export async function assertOwnership(
  */
 export async function requireHost(): Promise<UserProfile> {
   return requireRole(["host", "admin"]);
+}
+
+/**
+ * Requires the authenticated caller to have 'admin' capability.
+ * Throws AuthError (401 if unauthenticated, 403 if not admin).
+ */
+export async function requireAdmin(): Promise<UserProfile> {
+  return requireRole(["admin"]);
+}
+
+/**
+ * Asserts that an account is not suspended.
+ * Admins are never locked out of emergency recovery access.
+ */
+export async function assertNotSuspended(target: UserProfile | string): Promise<void> {
+  const profile = typeof target === "string" ? await getCurrentProfile(target) : target;
+  if (!profile) return;
+  if (profile.role === "admin") return;
+  if (profile.isSuspended) {
+    throw new AuthError(
+      "USER_SUSPENDED",
+      `Your account has been suspended: ${profile.suspensionReason || "Violation of community guidelines."}`,
+      403
+    );
+  }
 }
 
 /**

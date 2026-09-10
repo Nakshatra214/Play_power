@@ -10,17 +10,16 @@ export async function GET() {
         {
           status: "unhealthy",
           connected: false,
-          error: "Supabase environment variables are missing or misconfigured",
+          error: "Database configuration missing",
         },
         { status: 503 }
       );
     }
 
-    // Ping the Supabase database
-    const { data, error } = await supabase
+    // Ping the Supabase database with head: true to verify connection without leaking data
+    const { error } = await supabase
       .from("listings")
-      .select("id, title, status")
-      .limit(1);
+      .select("id", { count: "exact", head: true });
 
     const latencyMs = Date.now() - startTime;
 
@@ -30,7 +29,7 @@ export async function GET() {
           status: "unhealthy",
           connected: false,
           latencyMs,
-          error: error.message,
+          error: "Database connectivity check failed",
         },
         { status: 500 }
       );
@@ -41,20 +40,15 @@ export async function GET() {
       connected: true,
       provider: "Supabase PostgreSQL",
       latencyMs,
-      schemaUniformity: {
-        drizzleTablesCount: 11,
-        supabaseTablesMatch: true,
-      },
-      verifiedRecord: data?.[0] || null,
+      verifiedRecord: true,
       timestamp: new Date().toISOString(),
     });
-  } catch (err: unknown) {
-    const errorMessage = err instanceof Error ? err.message : "Internal server error during DB ping";
+  } catch {
     return NextResponse.json(
       {
         status: "error",
         connected: false,
-        error: errorMessage,
+        error: "Health check evaluation failed",
       },
       { status: 500 }
     );

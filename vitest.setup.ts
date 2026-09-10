@@ -39,6 +39,17 @@ function loadEnv(filePath: string) {
 loadEnv(path.resolve(process.cwd(), ".env.local"));
 loadEnv(path.resolve(process.cwd(), ".env"));
 
+// Ensure safe test environment defaults for Stripe
+if (!process.env.STRIPE_SECRET_KEY) {
+  process.env.STRIPE_SECRET_KEY = "sk_test_vitest_mock_key_12345";
+}
+if (!process.env.STRIPE_WEBHOOK_SECRET) {
+  process.env.STRIPE_WEBHOOK_SECRET = "whsec_test_secret_vitest_mock_12345";
+}
+if (!process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY) {
+  process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY = "pk_test_vitest_mock_key_12345";
+}
+
 // Mock matchMedia
 Object.defineProperty(window, "matchMedia", {
   writable: true,

@@ -261,13 +261,42 @@ export function TripDetailClient({ initialBooking }: TripDetailClientProps) {
                 </div>
               </div>
 
-              {/* Payment boundary note */}
-              <div className="mt-6 p-3 bg-blue-50 border border-blue-100 rounded-xl text-xs text-blue-800 flex items-start gap-2">
-                <Shield className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
-                <span>
-                  <strong>Stage 4 Notice:</strong> Payment gateway integration is scheduled for the Payment Stage.
-                  Your booking reservation is securely saved and protected in PostgreSQL.
-                </span>
+              {/* Payment Details & Security Card */}
+              <div className="mt-6 p-4 bg-gray-50 border border-gray-200 rounded-xl space-y-2 text-xs text-gray-700">
+                <div className="flex items-center gap-2 font-semibold text-gray-900 pb-2 border-b border-gray-200">
+                  <Shield className="w-4 h-4 text-emerald-600 shrink-0" />
+                  <span>Stripe Payment Receipt</span>
+                </div>
+                <div className="flex justify-between items-center pt-1">
+                  <span className="text-gray-500">Payment Status:</span>
+                  <span className="font-semibold uppercase tracking-wider text-[11px] px-2 py-0.5 rounded bg-white border border-gray-200">
+                    {booking.paymentStatus === "succeeded"
+                      ? "Paid"
+                      : booking.paymentStatus === "refunded"
+                      ? "Refunded"
+                      : booking.paymentStatus || "Pending"}
+                  </span>
+                </div>
+                {booking.paymentIntentId && (
+                  <div className="flex justify-between items-center">
+                    <span className="text-gray-500">Stripe Reference:</span>
+                    <span className="font-mono text-[11px] text-gray-700 truncate max-w-[180px]">
+                      {booking.paymentIntentId}
+                    </span>
+                  </div>
+                )}
+                {booking.paidAt && (
+                  <div className="flex justify-between items-center">
+                    <span className="text-gray-500">Paid At:</span>
+                    <span>{format(new Date(booking.paidAt), "MMM d, yyyy h:mm a")}</span>
+                  </div>
+                )}
+                {booking.refundId && (
+                  <div className="flex justify-between items-center text-purple-700 font-medium">
+                    <span>Refund ID:</span>
+                    <span className="font-mono text-[11px]">{booking.refundId}</span>
+                  </div>
+                )}
               </div>
             </div>
           </div>

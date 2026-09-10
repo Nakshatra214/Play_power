@@ -51,11 +51,56 @@ export async function POST(request: Request) {
           {
             error: {
               code: "EMAIL_ALREADY_EXISTS",
-              message: "An account with this email address already exists.",
+              message: "An account with this email address already exists. Please log in.",
             },
           },
           { status: 409 }
         );
+      }
+
+      // If Supabase free-tier built-in email rate limit is exceeded, fallback to admin creation with auto-confirmation
+      if (error.message.toLowerCase().includes("rate limit") || error.status === 429) {
+        const { data: adminUser, error: adminErr } = await supabaseAdmin.auth.admin.createUser({
+          email: validated.email,
+          password: validated.password,
+          email_confirm: true,
+          user_metadata: {
+            full_name: validated.fullName,
+          },
+        });
+
+        if (!adminErr && adminUser.user) {
+          await supabaseAdmin
+            .from("profiles")
+            .upsert({
+              id: adminUser.user.id,
+              full_name: validated.fullName,
+              role: "guest",
+            });
+
+          return NextResponse.json(
+            {
+              success: true,
+              user: {
+                id: adminUser.user.id,
+                email: adminUser.user.email,
+                fullName: validated.fullName,
+              },
+              message: "Account created successfully.",
+            },
+            { status: 201 }
+          );
+        } else if (adminErr?.message.toLowerCase().includes("already registered")) {
+          return NextResponse.json(
+            {
+              error: {
+                code: "EMAIL_ALREADY_EXISTS",
+                message: "An account with this email address already exists. Please log in.",
+              },
+            },
+            { status: 409 }
+          );
+        }
       }
 
       return NextResponse.json(

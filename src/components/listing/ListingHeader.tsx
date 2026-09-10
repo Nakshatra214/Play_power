@@ -1,22 +1,76 @@
 "use client";
 
-import { useState } from "react";
-import { Share, Heart } from "lucide-react";
+import { useState, useEffect } from "react";
+import { useRouter } from "next/navigation";
+import { Share, Heart, Flag } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { ReportModal } from "./ReportModal";
 
 interface ListingHeaderProps {
   title: string;
+  listingId?: string;
   onShareClick: () => void;
 }
 
-export function ListingHeader({ title, onShareClick }: ListingHeaderProps) {
+export function ListingHeader({ title, listingId, onShareClick }: ListingHeaderProps) {
+  const router = useRouter();
   const [isSaved, setIsSaved] = useState(false);
   const [isAnimating, setIsAnimating] = useState(false);
+  const [isReportOpen, setIsReportOpen] = useState(false);
 
-  const handleSaveToggle = () => {
+  // Check initial wishlist state if listingId provided
+  useEffect(() => {
+    if (!listingId) return;
+    let isMounted = true;
+    fetch(`/api/wishlist/check?listingId=${listingId}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (isMounted && data && typeof data.isFavorited === "boolean") {
+          setIsSaved(data.isFavorited);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      isMounted = false;
+    };
+  }, [listingId]);
+
+  const handleSaveToggle = async () => {
+    if (!listingId) {
+      setIsSaved((prev) => !prev);
+      return;
+    }
+
+    const previousState = isSaved;
     setIsAnimating(true);
-    setIsSaved(!isSaved);
+    setIsSaved(!previousState);
     setTimeout(() => setIsAnimating(false), 400);
+
+    try {
+      if (previousState) {
+        const res = await fetch(`/api/wishlist/${listingId}`, { method: "DELETE" });
+        if (res.status === 401) {
+          setIsSaved(previousState);
+          router.push(`/login?returnUrl=${encodeURIComponent(window.location.pathname)}`);
+          return;
+        }
+        if (!res.ok) throw new Error();
+      } else {
+        const res = await fetch("/api/wishlist", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ listingId }),
+        });
+        if (res.status === 401) {
+          setIsSaved(previousState);
+          router.push(`/login?returnUrl=${encodeURIComponent(window.location.pathname)}`);
+          return;
+        }
+        if (!res.ok) throw new Error();
+      }
+    } catch {
+      setIsSaved(previousState);
+    }
   };
 
   return (
@@ -63,8 +117,30 @@ export function ListingHeader({ title, onShareClick }: ListingHeaderProps) {
             />
             <span>{isSaved ? "Saved" : "Save"}</span>
           </button>
+
+          {/* Report Button */}
+          {listingId && (
+            <button
+              onClick={() => setIsReportOpen(true)}
+              className="flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-[#F7F7F7] transition-colors text-neutral-600 hover:text-neutral-900 font-medium text-sm focus:outline-none focus:ring-2 focus:ring-black"
+              aria-label="Report this listing"
+            >
+              <Flag className="w-4 h-4 stroke-[2.2]" />
+              <span>Report</span>
+            </button>
+          )}
         </div>
       </div>
+
+      {listingId && (
+        <ReportModal
+          isOpen={isReportOpen}
+          onClose={() => setIsReportOpen(false)}
+          targetType="listing"
+          targetId={listingId}
+          targetTitle={title}
+        />
+      )}
     </div>
   );
 }

@@ -9,6 +9,7 @@ import {
 import { assertValidTransition, isCancellable } from "@/lib/booking/lifecycle";
 import { PAYMENT_HOLD_DURATION_MS } from "@/lib/payments/config";
 import { createStripeRefund } from "@/lib/payments/service";
+import { createNotification } from "@/lib/data/notifications";
 
 export class BookingError extends Error {
   constructor(
@@ -475,13 +476,15 @@ export async function createBookingAtomic(
         isDuplicate: false,
         quote,
       };
-    } catch (err: any) {
+    } catch (err: unknown) {
       if (err instanceof BookingError) throw err;
+
+      const pgErr = typeof err === "object" && err !== null ? (err as { code?: string; message?: string }) : {};
 
       // PostgreSQL GIST exclusion constraint violation
       if (
-        err.code === "23P01" ||
-        err.message?.includes("no_overlapping_confirmed_bookings")
+        pgErr.code === "23P01" ||
+        pgErr.message?.includes("no_overlapping_confirmed_bookings")
       ) {
         throw new BookingError(
           "BOOKING_CONFLICT",
@@ -491,7 +494,7 @@ export async function createBookingAtomic(
       }
 
       // Idempotency unique conflict (23505 on idx_bookings_guest_idempotency)
-      if (err.code === "23505" && idempotencyKey) {
+      if (pgErr.code === "23505" && idempotencyKey) {
         const { data: deduplicated } = await supabaseAdmin
           .from("bookings")
           .select(
@@ -861,6 +864,13 @@ export async function cancelBooking(
       check_out,
       guests_count,
       status,
+      payment_status,
+      payment_intent_id,
+      payment_expires_at,
+      paid_at,
+      payment_failure_reason,
+      refund_id,
+      cancelled_at,
       total_price,
       currency,
       created_at,
@@ -914,9 +924,25 @@ export async function cancelBooking(
 
   assertValidTransition(booking.status, "cancelled");
 
-  // If paid with Stripe, process refund through Stripe service
+  // If paid with Stripe and has a payment_intent_id, process refund through Stripe service
   if (booking.payment_status === "succeeded" && booking.payment_intent_id) {
     await createStripeRefund(bookingId, userId);
+  } else if (booking.payment_status === "succeeded" || booking.payment_status === "legacy_confirmed") {
+    // Paid booking without active Stripe PI (e.g. test mode or legacy)
+    const { error: updateError } = await supabaseAdmin
+      .from("bookings")
+      .update({
+        status: "cancelled",
+        payment_status: "refunded",
+        cancelled_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", bookingId);
+
+    if (updateError) {
+      console.error("Error cancelling booking:", updateError);
+      throw new BookingError("DATABASE_ERROR", "Failed to cancel reservation.", 500);
+    }
   } else {
     const { error: updateError } = await supabaseAdmin
       .from("bookings")
@@ -961,6 +987,20 @@ export async function cancelBooking(
 
   if (fetchUpdatedError || !updated) {
     throw new BookingError("DATABASE_ERROR", "Failed to load updated reservation.", 500);
+  }
+
+  // Dispatch cancellation notification
+  const notifyRecipientId = userId === rawBooking.guest_id ? listing.host_id : rawBooking.guest_id;
+  if (notifyRecipientId) {
+    createNotification({
+      userId: notifyRecipientId,
+      type: "booking_cancelled",
+      title: "Reservation Cancelled",
+      body: `Reservation for "${listing.title}" (${rawBooking.check_in} to ${rawBooking.check_out}) was cancelled.`,
+      href: userId === rawBooking.guest_id ? "/host/reservations" : `/trips/${bookingId}`,
+      idempotencyKey: `notif_cancel_${bookingId}`,
+      metadata: { bookingId },
+    }).catch((err) => console.warn("Could not dispatch cancellation notification:", err));
   }
 
   return mapRawBookingToSummary({ ...updated, listings: listing });

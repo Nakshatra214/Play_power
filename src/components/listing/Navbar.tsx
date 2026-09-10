@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Globe, Menu, User, Search } from "lucide-react";
+import { NotificationBell } from "@/components/notifications/NotificationBell";
 
 interface ProfileState {
   id: string;
@@ -107,6 +108,8 @@ export function Navbar() {
               : "Airbnb your home"}
           </Link>
 
+          {isAuthenticated && <NotificationBell />}
+
           <button
             className="p-2.5 rounded-full hover:bg-gray-100 transition-colors text-[#222222] focus:outline-none"
             aria-label="Language and currency"
@@ -150,6 +153,30 @@ export function Navbar() {
                       role="menuitem"
                     >
                       Trips
+                    </Link>
+                    <Link
+                      href="/wishlist"
+                      onClick={() => setIsMenuOpen(false)}
+                      className="block px-4 py-2.5 hover:bg-gray-50 font-semibold text-[#222222] transition-colors"
+                      role="menuitem"
+                    >
+                      Wishlists
+                    </Link>
+                    <Link
+                      href="/messages"
+                      onClick={() => setIsMenuOpen(false)}
+                      className="block px-4 py-2.5 hover:bg-gray-50 font-semibold text-[#222222] transition-colors"
+                      role="menuitem"
+                    >
+                      Messages
+                    </Link>
+                    <Link
+                      href="/profile"
+                      onClick={() => setIsMenuOpen(false)}
+                      className="block px-4 py-2.5 hover:bg-gray-50 text-gray-700 transition-colors"
+                      role="menuitem"
+                    >
+                      Account Profile
                     </Link>
                     {userProfile?.role === "host" || userProfile?.role === "admin" ? (
                       <>

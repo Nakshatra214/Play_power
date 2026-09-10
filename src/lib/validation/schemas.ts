@@ -386,4 +386,164 @@ export function validatePublishReadiness(listing: {
   };
 }
 
+// ============================================================
+// STAGE 6 SCHEMAS: PROFILES, WISHLIST, REVIEWS, MESSAGING, NOTIFICATIONS
+// ============================================================
 
+export const updateProfileSchema = z.object({
+  fullName: z
+    .string()
+    .trim()
+    .min(2, "Full name must be at least 2 characters")
+    .max(100, "Full name cannot exceed 100 characters")
+    .optional(),
+  displayName: z
+    .string()
+    .trim()
+    .min(2, "Display name must be at least 2 characters")
+    .max(50, "Display name cannot exceed 50 characters")
+    .optional(),
+  phone: z
+    .string()
+    .trim()
+    .max(20, "Phone number cannot exceed 20 characters")
+    .nullable()
+    .optional(),
+  bio: z
+    .string()
+    .trim()
+    .max(500, "Bio cannot exceed 500 characters")
+    .nullable()
+    .optional(),
+  avatarUrl: z
+    .string()
+    .url("Invalid avatar URL")
+    .nullable()
+    .optional(),
+});
+
+export type UpdateProfileInput = z.infer<typeof updateProfileSchema>;
+
+export const wishlistMutationSchema = z.object({
+  listingId: z.string().uuid("Invalid listing identifier format."),
+});
+
+export type WishlistMutationInput = z.infer<typeof wishlistMutationSchema>;
+
+export const createReviewSchema = z.object({
+  bookingId: z.string().uuid("Invalid booking identifier format."),
+  rating: z
+    .number()
+    .int("Rating must be an integer between 1 and 5")
+    .min(1, "Rating must be at least 1")
+    .max(5, "Rating cannot exceed 5"),
+  comment: z
+    .string()
+    .trim()
+    .max(2000, "Review comment cannot exceed 2000 characters")
+    .optional()
+    .default(""),
+});
+
+export type CreateReviewInput = z.infer<typeof createReviewSchema>;
+
+export const createConversationSchema = z.object({
+  listingId: z.string().uuid("Invalid listing identifier format."),
+  bookingId: z.string().uuid("Invalid booking identifier format.").optional(),
+  initialMessage: z
+    .string()
+    .trim()
+    .min(1, "Message cannot be empty.")
+    .max(2000, "Message cannot exceed 2000 characters."),
+});
+
+export type CreateConversationInput = z.infer<typeof createConversationSchema>;
+
+export const sendMessageSchema = z.object({
+  body: z
+    .string()
+    .trim()
+    .min(1, "Message cannot be empty.")
+    .max(2000, "Message cannot exceed 2000 characters."),
+});
+
+export type SendMessageInput = z.infer<typeof sendMessageSchema>;
+
+// Stage 7: Admin, Moderation & Abuse Reporting Schemas
+
+export const createReportSchema = z.object({
+  targetType: z.enum(["listing", "review", "user", "message"], {
+    message: "Target type must be one of: listing, review, user, message.",
+  }),
+  targetId: z.string().uuid("Invalid target identifier format."),
+  reason: z
+    .string()
+    .trim()
+    .min(3, "Reason must be at least 3 characters.")
+    .max(200, "Reason cannot exceed 200 characters."),
+  description: z
+    .string()
+    .trim()
+    .max(2000, "Description cannot exceed 2000 characters.")
+    .optional()
+    .default(""),
+});
+
+export type CreateReportInput = z.infer<typeof createReportSchema>;
+
+export const updateReportSchema = z.object({
+  status: z.enum(["open", "investigating", "resolved", "dismissed"], {
+    message: "Status must be open, investigating, resolved, or dismissed.",
+  }),
+  resolutionNotes: z
+    .string()
+    .trim()
+    .max(2000, "Resolution notes cannot exceed 2000 characters.")
+    .optional(),
+});
+
+export type UpdateReportInput = z.infer<typeof updateReportSchema>;
+
+export const suspendUserSchema = z.object({
+  suspended: z.boolean(),
+  reason: z
+    .string()
+    .trim()
+    .max(1000, "Suspension reason cannot exceed 1000 characters.")
+    .optional()
+    .default(""),
+});
+
+export type SuspendUserInput = z.infer<typeof suspendUserSchema>;
+
+export const updateUserRoleSchema = z.object({
+  role: z.enum(["guest", "host", "admin"], {
+    message: "Role must be guest, host, or admin.",
+  }),
+});
+
+export type UpdateUserRoleInput = z.infer<typeof updateUserRoleSchema>;
+
+export const moderateListingSchema = z.object({
+  status: z.enum(["draft", "published", "archived"], {
+    message: "Status must be draft, published, or archived.",
+  }),
+  reason: z
+    .string()
+    .trim()
+    .max(1000, "Reason cannot exceed 1000 characters.")
+    .optional(),
+});
+
+export type ModerateListingInput = z.infer<typeof moderateListingSchema>;
+
+export const moderateReviewSchema = z.object({
+  hidden: z.boolean(),
+  reason: z
+    .string()
+    .trim()
+    .max(1000, "Reason cannot exceed 1000 characters.")
+    .optional(),
+});
+
+export type ModerateReviewInput = z.infer<typeof moderateReviewSchema>;

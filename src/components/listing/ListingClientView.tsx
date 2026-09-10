@@ -91,6 +91,7 @@ export function ListingClientView({ listing }: ListingClientViewProps) {
         {/* Listing Title & Share/Save Header */}
         <ListingHeader
           title={listing.title}
+          listingId={listing.id}
           onShareClick={() => setIsShareModalOpen(true)}
         />
 
@@ -106,11 +107,16 @@ export function ListingClientView({ listing }: ListingClientViewProps) {
           {/* Left 2 columns: Listing Details */}
           <div className="lg:col-span-2">
             <ListingSummary listing={listing} />
-            <HostBadge host={listing.host} />
+            <HostBadge
+              host={listing.host}
+              listingId={listing.id}
+              listingTitle={listing.title}
+            />
             <HighlightsRow />
             <Description description={listing.description} />
             <AmenitiesSection amenities={listing.amenities} />
             <ReviewsSection
+              listingId={listing.id}
               rating={listing.rating}
               reviewsCount={listing.reviewsCount}
               reviews={listing.reviews}
