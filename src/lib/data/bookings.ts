@@ -347,6 +347,7 @@ export async function createBookingAtomic(
     .select(
       `
       id,
+      host_id,
       title,
       subtitle,
       property_type,
@@ -377,6 +378,15 @@ export async function createBookingAtomic(
       "LISTING_NOT_BOOKABLE",
       `Cannot book listing in '${listing.status}' status. Only published listings are available.`,
       409
+    );
+  }
+
+  // Prevent host from reserving their own listing
+  if (listing.host_id === guestId) {
+    throw new BookingError(
+      "OWN_LISTING_BOOKING",
+      "You cannot create a reservation for a property you host.",
+      400
     );
   }
 
@@ -411,19 +421,16 @@ export async function createBookingAtomic(
   }
 
   // 7. Ensure profile exists for guest
-  const { data: profile } = await supabaseAdmin
+  await supabaseAdmin
     .from("profiles")
-    .select("id")
-    .eq("id", guestId)
-    .maybeSingle();
-
-  if (!profile) {
-    await supabaseAdmin.from("profiles").insert({
-      id: guestId,
-      full_name: "Guest",
-      role: "guest",
-    });
-  }
+    .upsert(
+      {
+        id: guestId,
+        full_name: "Guest",
+        role: "guest",
+      },
+      { onConflict: "id", ignoreDuplicates: true }
+    );
 
   // 8. Atomic Insert into PostgreSQL with hold window and advisory lock
   const paymentExpiresAt = new Date(Date.now() + PAYMENT_HOLD_DURATION_MS).toISOString();
@@ -529,16 +536,11 @@ export async function createBookingAtomic(
         }
       }
 
-      console.error("Database insert error in transaction:", err);
-      throw new BookingError(
-        "DATABASE_ERROR",
-        "Unable to create reservation at this time. Please try again.",
-        500
-      );
+      console.warn("Direct PostgreSQL transaction failed, falling back to Supabase client:", err);
     }
   }
 
-  // Fallback if client is unavailable
+  // Fallback via Supabase REST client (resilient in serverless / cloud environments)
   const { data: insertedBooking, error: insertError } = await supabaseAdmin
     .from("bookings")
     .insert({
@@ -625,7 +627,7 @@ export async function createBookingAtomic(
     console.error("Database insert error:", insertError);
     throw new BookingError(
       "DATABASE_ERROR",
-      "Unable to create reservation at this time. Please try again.",
+      insertError.message || "Unable to create reservation at this time. Please try again.",
       500
     );
   }
