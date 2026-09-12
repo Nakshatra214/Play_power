@@ -85,14 +85,20 @@ interface DbReview {
     const rawPhotos = (listingData.listing_photos || []) as DbPhoto[];
     const photos = rawPhotos
       .sort((a, b) => a.display_order - b.display_order)
-      .map((p) => ({
-        id: p.id,
-        storagePath: p.storage_path,
-        roomLabel: p.room_label || "Other",
-        caption: p.caption || "",
-        displayOrder: p.display_order,
-        isHero: p.is_hero,
-      }));
+      .map((p) => {
+        let storagePath = p.storage_path;
+        if (storagePath && storagePath.includes("photo-1540518614846-7ede433c4550")) {
+          storagePath = "https://images.unsplash.com/photo-1505693416388-ac5ce068fe85?auto=format&fit=crop&w=1000&q=80";
+        }
+        return {
+          id: p.id,
+          storagePath,
+          roomLabel: p.room_label || "Other",
+          caption: p.caption || "",
+          displayOrder: p.display_order,
+          isHero: p.is_hero,
+        };
+      });
 
     const rawListingAmenities = (listingData.listing_amenities || []) as DbListingAmenity[];
     const amenities = rawListingAmenities

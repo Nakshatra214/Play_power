@@ -68,7 +68,7 @@ Conveniently situated just 8 minutes from downtown Aspen's renowned dining and s
     },
     {
       id: "p-04",
-      storagePath: "https://images.unsplash.com/photo-1540518614846-7ede433c4550?auto=format&fit=crop&w=1000&q=80",
+      storagePath: "https://images.unsplash.com/photo-1505693416388-ac5ce068fe85?auto=format&fit=crop&w=1000&q=80",
       roomLabel: "Primary Bedroom",
       caption: "King primary suite with private deck, organic linen bedding, and panoramic mountain vistas",
       displayOrder: 3,
