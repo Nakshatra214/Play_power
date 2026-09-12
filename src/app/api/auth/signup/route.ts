@@ -1,6 +1,5 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { createClient } from "@/lib/supabase/server-client";
 import { signupSchema, formatZodError } from "@/lib/validation/schemas";
 import { authRateLimiter } from "@/lib/security/rate-limiter";
 import { supabaseAdmin } from "@/lib/supabase/server";
@@ -34,19 +33,22 @@ export async function POST(request: Request) {
       );
     }
 
-    const supabase = await createClient();
-    const { data, error } = await supabase.auth.signUp({
+    // Create user with auto-confirmed email to avoid email bounce-backs and unverified login issues
+    const { data: adminUser, error: createError } = await supabaseAdmin.auth.admin.createUser({
       email: validated.email,
       password: validated.password,
-      options: {
-        data: {
-          full_name: validated.fullName,
-        },
+      email_confirm: true,
+      user_metadata: {
+        full_name: validated.fullName,
       },
     });
 
-    if (error) {
-      if (error.message.toLowerCase().includes("already registered") || error.status === 422) {
+    if (createError) {
+      if (
+        createError.message.toLowerCase().includes("already registered") ||
+        createError.message.toLowerCase().includes("unique constraint") ||
+        createError.status === 422
+      ) {
         return NextResponse.json(
           {
             error: {
@@ -58,82 +60,42 @@ export async function POST(request: Request) {
         );
       }
 
-      // If Supabase free-tier built-in email rate limit is exceeded, fallback to admin creation with auto-confirmation
-      if (error.message.toLowerCase().includes("rate limit") || error.status === 429) {
-        const { data: adminUser, error: adminErr } = await supabaseAdmin.auth.admin.createUser({
-          email: validated.email,
-          password: validated.password,
-          email_confirm: true,
-          user_metadata: {
-            full_name: validated.fullName,
-          },
-        });
-
-        if (!adminErr && adminUser.user) {
-          await supabaseAdmin
-            .from("profiles")
-            .upsert({
-              id: adminUser.user.id,
-              full_name: validated.fullName,
-              role: "guest",
-            });
-
-          return NextResponse.json(
-            {
-              success: true,
-              user: {
-                id: adminUser.user.id,
-                email: adminUser.user.email,
-                fullName: validated.fullName,
-              },
-              message: "Account created successfully.",
-            },
-            { status: 201 }
-          );
-        } else if (adminErr?.message.toLowerCase().includes("already registered")) {
-          return NextResponse.json(
-            {
-              error: {
-                code: "EMAIL_ALREADY_EXISTS",
-                message: "An account with this email address already exists. Please log in.",
-              },
-            },
-            { status: 409 }
-          );
-        }
-      }
-
+      console.error("Signup error creating user:", createError);
       return NextResponse.json(
         {
           error: {
             code: "SIGNUP_FAILED",
-            message: error.message || "Failed to create account.",
+            message: createError.message || "Failed to create account.",
           },
         },
         { status: 400 }
       );
     }
 
-    // Ensure public profile exists for new user
-    if (data.user) {
-      await supabaseAdmin
-        .from("profiles")
-        .insert({
-          id: data.user.id,
-          full_name: validated.fullName,
-          role: "guest",
-        })
-        .select()
-        .single();
+    if (!adminUser.user) {
+      return NextResponse.json(
+        { error: { code: "SIGNUP_FAILED", message: "User account could not be created." } },
+        { status: 500 }
+      );
     }
+
+    // Ensure public profile exists for new user
+    await supabaseAdmin
+      .from("profiles")
+      .upsert({
+        id: adminUser.user.id,
+        full_name: validated.fullName,
+        role: "guest",
+      });
 
     return NextResponse.json(
       {
         user: {
-          id: data.user?.id,
-          email: data.user?.email,
+          id: adminUser.user.id,
+          email: adminUser.user.email,
+          fullName: validated.fullName,
         },
-        message: "Account created successfully.",
+        message: "Account created and verified successfully.",
       },
       { status: 201 }
     );

@@ -382,7 +382,7 @@ create policy "Profiles are publicly readable"
 
 drop policy if exists "Users can update their own profile" on public.profiles;
 create policy "Users can update their own profile"
-  on public.profiles for update to authenticated using (id = auth.uid());
+  on public.profiles for update to authenticated using (id = (select auth.uid()));
 
 -- LISTINGS
 drop policy if exists "Published listings are publicly readable" on public.listings;
@@ -392,7 +392,7 @@ create policy "Published listings are publicly readable"
 
 drop policy if exists "Hosts can view their own listings regardless of status" on public.listings;
 create policy "Hosts can view their own listings regardless of status"
-  on public.listings for select to authenticated using (host_id = auth.uid());
+  on public.listings for select to authenticated using (host_id = (select auth.uid()));
 
 drop policy if exists "Admins can view all listings" on public.listings;
 create policy "Admins can view all listings"
@@ -400,11 +400,11 @@ create policy "Admins can view all listings"
 
 drop policy if exists "Hosts can insert their own listings" on public.listings;
 create policy "Hosts can insert their own listings"
-  on public.listings for insert to authenticated with check (host_id = auth.uid());
+  on public.listings for insert to authenticated with check (host_id = (select auth.uid()));
 
 drop policy if exists "Hosts can update their own listings" on public.listings;
 create policy "Hosts can update their own listings"
-  on public.listings for update to authenticated using (host_id = auth.uid());
+  on public.listings for update to authenticated using (host_id = (select auth.uid()));
 
 -- LISTING PHOTOS
 drop policy if exists "Photos of published listings are publicly readable" on public.listing_photos;
@@ -419,17 +419,17 @@ drop policy if exists "Hosts can view photos of their own listings" on public.li
 create policy "Hosts can view photos of their own listings"
   on public.listing_photos for select to authenticated
   using (exists (
-    select 1 from public.listings l where l.id = listing_id and l.host_id = auth.uid()
+    select 1 from public.listings l where l.id = listing_id and l.host_id = (select auth.uid())
   ));
 
 drop policy if exists "Hosts can manage photos of their own listings" on public.listing_photos;
 create policy "Hosts can manage photos of their own listings"
   on public.listing_photos for all to authenticated
   using (exists (
-    select 1 from public.listings l where l.id = listing_id and l.host_id = auth.uid()
+    select 1 from public.listings l where l.id = listing_id and l.host_id = (select auth.uid())
   ))
   with check (exists (
-    select 1 from public.listings l where l.id = listing_id and l.host_id = auth.uid()
+    select 1 from public.listings l where l.id = listing_id and l.host_id = (select auth.uid())
   ));
 
 -- AMENITIES
@@ -594,7 +594,7 @@ create policy "Hosts can upload photos to their own listings"
 -- =============================================================================
 
 -- 1. Public safe listing view
-create or replace view public.listing_public_view as
+create or replace view public.listing_public_view with (security_invoker = true) as
 select
   l.id,
   l.title,
@@ -626,7 +626,7 @@ join public.profiles p on p.id = l.host_id
 where l.status = 'published' and l.deleted_at is null;
 
 -- 2. Host dashboard view
-create or replace view public.host_bookings_view as
+create or replace view public.host_bookings_view with (security_invoker = true) as
 select
   b.id as booking_id,
   b.check_in,
@@ -646,7 +646,7 @@ join public.listings l on l.id = b.listing_id
 join public.profiles g on g.id = b.guest_id;
 
 -- 3. Admin monthly revenue view
-create or replace view public.admin_monthly_revenue_view as
+create or replace view public.admin_monthly_revenue_view with (security_invoker = true) as
 select
   date_trunc('month', b.created_at) as month,
   count(*) filter (where b.status in ('confirmed', 'completed')) as total_bookings,
