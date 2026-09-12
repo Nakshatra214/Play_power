@@ -1,5 +1,5 @@
 import "server-only";
-import { supabaseAdmin } from "@/lib/supabase/server";
+import { supabaseAdmin, isSupabaseAdminConfigured } from "@/lib/supabase/server";
 import { client } from "@/db";
 import {
   calculateBookingQuote,
@@ -112,6 +112,8 @@ export interface CreateBookingInput {
   checkOut: string;
   guestsCount: number;
   idempotencyKey?: string | null;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  supabaseClient?: any;
 }
 
 export interface CreateBookingResult {
@@ -182,15 +184,42 @@ function getSingle<T>(val: T | T[] | null | undefined): T | null {
 /**
  * Checks if a listing has any overlapping confirmed bookings or active pending holds for [checkIn, checkOut).
  */
+/**
+ * Checks if a listing has any overlapping confirmed bookings or active pending holds for [checkIn, checkOut).
+ */
 export async function checkListingAvailability(
   listingId: string,
   checkIn: string,
-  checkOut: string
+  checkOut: string,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  supabaseClient?: any
 ): Promise<boolean> {
   const now = new Date().toISOString();
 
+  // Try direct PostgreSQL check first (handles unconstrained RLS, fast advisory query)
+  if (client) {
+    try {
+      const conflicts = await client`
+        SELECT id FROM bookings
+        WHERE listing_id = ${listingId}
+          AND (
+            status = 'confirmed'
+            OR (status = 'pending' AND (payment_expires_at IS NULL OR payment_expires_at > ${now}))
+          )
+          AND check_in < ${checkOut}
+          AND check_out > ${checkIn}
+        LIMIT 1;
+      `;
+      return conflicts.length === 0;
+    } catch (pgErr) {
+      console.warn("Direct PostgreSQL availability check failed, falling back to Supabase API:", pgErr);
+    }
+  }
+
+  const activeClient = isSupabaseAdminConfigured ? supabaseAdmin : (supabaseClient || supabaseAdmin);
+
   // 1. Check for overlapping confirmed bookings
-  const { data: confirmedData, error: confError } = await supabaseAdmin
+  const { data: confirmedData, error: confError } = await activeClient
     .from("bookings")
     .select("id")
     .eq("listing_id", listingId)
@@ -209,7 +238,7 @@ export async function checkListingAvailability(
   }
 
   // 2. Check for active, non-expired pending reservation holds
-  const { data: pendingData, error: pendError } = await supabaseAdmin
+  const { data: pendingData, error: pendError } = await activeClient
     .from("bookings")
     .select("id")
     .eq("listing_id", listingId)
@@ -237,6 +266,28 @@ export async function getListingUnavailableDates(
 ): Promise<{ checkIn: string; checkOut: string }[]> {
   const today = fromDate || new Date().toISOString().split("T")[0];
   const now = new Date().toISOString();
+
+  // Try direct PostgreSQL first
+  if (client) {
+    try {
+      const rows = await client`
+        SELECT check_in, check_out FROM bookings
+        WHERE listing_id = ${listingId}
+          AND (
+            status = 'confirmed'
+            OR (status = 'pending' AND (payment_expires_at IS NULL OR payment_expires_at > ${now}))
+          )
+          AND check_out >= ${today}
+        ORDER BY check_in ASC;
+      `;
+      return rows.map((row) => ({
+        checkIn: typeof row.check_in === "string" ? row.check_in : new Date(row.check_in).toISOString().split("T")[0],
+        checkOut: typeof row.check_out === "string" ? row.check_out : new Date(row.check_out).toISOString().split("T")[0],
+      }));
+    } catch (pgErr) {
+      console.warn("Direct PostgreSQL getListingUnavailableDates failed, falling back to Supabase API:", pgErr);
+    }
+  }
 
   // Confirmed bookings
   const { data: confirmed, error: confError } = await supabaseAdmin
@@ -275,11 +326,11 @@ export async function getListingUnavailableDates(
 export async function createBookingAtomic(
   input: CreateBookingInput
 ): Promise<CreateBookingResult> {
-  const { listingId, guestId, checkIn, checkOut, guestsCount, idempotencyKey } = input;
+  const { listingId, guestId, checkIn, checkOut, guestsCount, idempotencyKey, supabaseClient } = input;
 
   // 1. Idempotency Check: if same key provided by this guest, return existing booking
   if (idempotencyKey) {
-    const { data: rawExisting } = await supabaseAdmin
+    const { data: rawExisting } = await (supabaseClient || supabaseAdmin)
       .from("bookings")
       .select(
         `
@@ -342,7 +393,7 @@ export async function createBookingAtomic(
   }
 
   // 3. Retrieve listing and verify published status
-  const { data: listing, error: listingError } = await supabaseAdmin
+  const { data: listing, error: listingError } = await (supabaseClient || supabaseAdmin)
     .from("listings")
     .select(
       `
@@ -411,7 +462,7 @@ export async function createBookingAtomic(
   });
 
   // 6. Pre-check availability
-  const isAvailable = await checkListingAvailability(listingId, checkIn, checkOut);
+  const isAvailable = await checkListingAvailability(listingId, checkIn, checkOut, supabaseClient);
   if (!isAvailable) {
     throw new BookingError(
       "BOOKING_CONFLICT",
@@ -421,16 +472,29 @@ export async function createBookingAtomic(
   }
 
   // 7. Ensure profile exists for guest
-  await supabaseAdmin
-    .from("profiles")
-    .upsert(
-      {
-        id: guestId,
-        full_name: "Guest",
-        role: "guest",
-      },
-      { onConflict: "id", ignoreDuplicates: true }
-    );
+  try {
+    const activeProfileClient = supabaseClient || supabaseAdmin;
+    const { data: profile } = await activeProfileClient
+      .from("profiles")
+      .select("id")
+      .eq("id", guestId)
+      .maybeSingle();
+
+    if (!profile && isSupabaseAdminConfigured) {
+      await supabaseAdmin
+        .from("profiles")
+        .upsert(
+          {
+            id: guestId,
+            full_name: "Guest",
+            role: "guest",
+          },
+          { onConflict: "id", ignoreDuplicates: true }
+        );
+    }
+  } catch (profErr) {
+    console.warn("Non-fatal profile sync check:", profErr);
+  }
 
   // 8. Atomic Insert into PostgreSQL with hold window and advisory lock
   const paymentExpiresAt = new Date(Date.now() + PAYMENT_HOLD_DURATION_MS).toISOString();
@@ -503,7 +567,7 @@ export async function createBookingAtomic(
 
       // Idempotency unique conflict (23505 on idx_bookings_guest_idempotency)
       if (pgErr.code === "23505" && idempotencyKey) {
-        const { data: deduplicated } = await supabaseAdmin
+        const { data: deduplicated } = await (supabaseClient || supabaseAdmin)
           .from("bookings")
           .select(
             `
@@ -541,39 +605,56 @@ export async function createBookingAtomic(
   }
 
   // Fallback via Supabase REST client (resilient in serverless / cloud environments)
-  const { data: insertedBooking, error: insertError } = await supabaseAdmin
+  const restClient = isSupabaseAdminConfigured ? supabaseAdmin : (supabaseClient || supabaseAdmin);
+
+  const insertPayload = {
+    listing_id: listingId,
+    guest_id: guestId,
+    check_in: checkIn,
+    check_out: checkOut,
+    guests_count: guestsCount,
+    total_price: quote.total,
+    currency: quote.currency,
+    status: "pending",
+    payment_status: "pending",
+    payment_expires_at: paymentExpiresAt,
+    idempotency_key: idempotencyKey || null,
+  };
+
+  const bookingSelectCols = `
+    id,
+    listing_id,
+    guest_id,
+    check_in,
+    check_out,
+    guests_count,
+    status,
+    payment_status,
+    payment_expires_at,
+    total_price,
+    currency,
+    created_at,
+    idempotency_key
+  `;
+
+  let { data: insertedBooking, error: insertError } = await restClient
     .from("bookings")
-    .insert({
-      listing_id: listingId,
-      guest_id: guestId,
-      check_in: checkIn,
-      check_out: checkOut,
-      guests_count: guestsCount,
-      total_price: quote.total,
-      currency: quote.currency,
-      status: "pending",
-      payment_status: "pending",
-      payment_expires_at: paymentExpiresAt,
-      idempotency_key: idempotencyKey || null,
-    })
-    .select(
-      `
-      id,
-      listing_id,
-      guest_id,
-      check_in,
-      check_out,
-      guests_count,
-      status,
-      payment_status,
-      payment_expires_at,
-      total_price,
-      currency,
-      created_at,
-      idempotency_key
-    `
-    )
+    .insert(insertPayload)
+    .select(bookingSelectCols)
     .single();
+
+  // If primary client hit an RLS policy violation and an authenticated user client is available, retry with user client
+  if (insertError && insertError.code === "42501" && supabaseClient && restClient !== supabaseClient) {
+    console.warn("Admin insert failed RLS, retrying with authenticated user session client...");
+    const userResult = await supabaseClient
+      .from("bookings")
+      .insert(insertPayload)
+      .select(bookingSelectCols)
+      .single();
+
+    insertedBooking = userResult.data;
+    insertError = userResult.error;
+  }
 
   if (insertError) {
     if (
@@ -592,25 +673,9 @@ export async function createBookingAtomic(
       idempotencyKey &&
       insertError.message?.includes("idx_bookings_guest_idempotency")
     ) {
-      const { data: deduplicated } = await supabaseAdmin
+      const { data: deduplicated } = await (supabaseClient || supabaseAdmin)
         .from("bookings")
-        .select(
-          `
-          id,
-          listing_id,
-          guest_id,
-          check_in,
-          check_out,
-          guests_count,
-          status,
-          payment_status,
-          payment_expires_at,
-          total_price,
-          currency,
-          created_at,
-          idempotency_key
-        `
-        )
+        .select(bookingSelectCols)
         .eq("guest_id", guestId)
         .eq("idempotency_key", idempotencyKey)
         .single();
@@ -644,9 +709,12 @@ export async function createBookingAtomic(
  */
 export async function getGuestBookings(
   guestId: string,
-  filter?: "upcoming" | "past" | "cancelled" | "all"
+  filter?: "upcoming" | "past" | "cancelled" | "all",
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  supabaseClient?: any
 ): Promise<BookingSummary[]> {
-  let query = supabaseAdmin
+  const activeClient = isSupabaseAdminConfigured ? supabaseAdmin : (supabaseClient || supabaseAdmin);
+  let query = activeClient
     .from("bookings")
     .select(
       `
@@ -698,7 +766,7 @@ export async function getGuestBookings(
     throw new BookingError("DATABASE_ERROR", "Failed to retrieve guest trips.", 500);
   }
 
-  return (data || []).map((row) => mapRawBookingToSummary(row));
+  return (data || []).map((row: any) => mapRawBookingToSummary(row));
 }
 
 /**
@@ -706,9 +774,12 @@ export async function getGuestBookings(
  */
 export async function getBookingDetail(
   bookingId: string,
-  userId: string
+  userId: string,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  supabaseClient?: any
 ): Promise<BookingDetail> {
-  const { data: rawBooking, error } = await supabaseAdmin
+  const activeClient = isSupabaseAdminConfigured ? supabaseAdmin : (supabaseClient || supabaseAdmin);
+  const { data: rawBooking, error } = await activeClient
     .from("bookings")
     .select(
       `

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser, AuthError } from "@/lib/auth/server";
+import { createClient } from "@/lib/supabase/server-client";
 import { getBookingDetail, BookingError } from "@/lib/data/bookings";
 import { isValidUuid } from "@/lib/validation/sanitizer";
 
@@ -34,7 +35,8 @@ export async function GET(request: Request, { params }: RouteParams) {
         { status: 400 }
       );
     }
-    const booking = await getBookingDetail(bookingId, user.id);
+    const supabase = await createClient();
+    const booking = await getBookingDetail(bookingId, user.id, supabase);
 
     return NextResponse.json({ booking });
   } catch (error: unknown) {

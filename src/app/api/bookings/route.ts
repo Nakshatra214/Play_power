@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getCurrentUser, assertNotSuspended, AuthError } from "@/lib/auth/server";
+import { createClient } from "@/lib/supabase/server-client";
 import {
   bookingIntentSchema,
   formatZodError,
@@ -75,6 +76,8 @@ export async function POST(request: Request) {
       request.headers.get("Idempotency-Key") ||
       null;
 
+    const supabase = await createClient();
+
     // 5. Atomic Booking Creation with DB Concurrency Exclusion
     const result = await createBookingAtomic({
       listingId: validated.listingId,
@@ -83,6 +86,7 @@ export async function POST(request: Request) {
       checkOut: validated.checkOut,
       guestsCount: guestCount,
       idempotencyKey,
+      supabaseClient: supabase,
     });
 
     // 6. Optionally initialize Stripe PaymentIntent if Stripe is configured
@@ -194,7 +198,8 @@ export async function GET(request: Request) {
       filter = filterParam;
     }
 
-    const bookings = await getGuestBookings(user.id, filter);
+    const supabase = await createClient();
+    const bookings = await getGuestBookings(user.id, filter, supabase);
 
     return NextResponse.json({
       bookings,

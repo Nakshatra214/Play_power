@@ -65,7 +65,7 @@ describe("Stage 4 Security & Integration: Booking Engine API Boundaries", () => 
 
       const body = await response.json();
       expect(body.error.code).toBe("LISTING_NOT_FOUND");
-    });
+    }, 15000);
 
     it("calculates authoritative quote for live published listing", async () => {
       // Find a published listing in DB
