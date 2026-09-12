@@ -10,6 +10,7 @@ import { assertValidTransition, isCancellable } from "@/lib/booking/lifecycle";
 import { PAYMENT_HOLD_DURATION_MS } from "@/lib/payments/config";
 import { createStripeRefund } from "@/lib/payments/service";
 import { createNotification } from "@/lib/data/notifications";
+import { sendCancellationEmailForBooking } from "@/lib/email/service";
 
 export class BookingError extends Error {
   constructor(
@@ -1002,6 +1003,17 @@ export async function cancelBooking(
       metadata: { bookingId },
     }).catch((err) => console.warn("Could not dispatch cancellation notification:", err));
   }
+
+  // Dispatch cancellation confirmation email via Resend
+  sendCancellationEmailForBooking({
+    bookingId,
+    guestId: rawBooking.guest_id,
+    listingTitle: listing.title || "PlayPower Stay",
+    checkIn: rawBooking.check_in,
+    checkOut: rawBooking.check_out,
+    refundAmount: updated.payment_status === "refunded" ? Number(updated.total_price) : 0,
+    currency: updated.currency || "INR",
+  }).catch((err) => console.warn("Could not dispatch cancellation email:", err));
 
   return mapRawBookingToSummary({ ...updated, listings: listing });
 }

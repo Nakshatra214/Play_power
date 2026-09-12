@@ -6,6 +6,7 @@ import { assertValidPaymentTransition, isRefundEligible } from "./lifecycle";
 import { calculateBookingQuote } from "@/lib/booking/pricing";
 import { BookingError } from "@/lib/data/bookings";
 import { createNotification } from "@/lib/data/notifications";
+import { sendPaidBookingEmails } from "@/lib/email/service";
 import Stripe from "stripe";
 
 export interface CreatePaymentIntentResult {
@@ -353,6 +354,9 @@ async function handlePaymentIntentSucceeded(paymentIntent: Stripe.PaymentIntent)
       id,
       guest_id,
       listing_id,
+      check_in,
+      check_out,
+      guests_count,
       total_price,
       currency,
       status,
@@ -450,6 +454,21 @@ async function handlePaymentIntentSucceeded(paymentIntent: Stripe.PaymentIntent)
       idempotencyKey: `notif_paid_host_${booking.id}`,
       metadata: { bookingId: booking.id, listingId: rawListing.id },
     }).catch((err) => console.warn("Could not dispatch host notification:", err));
+  }
+
+  // Dispatch guest confirmation receipt & host reservation alert via Resend
+  if (booking.guest_id && rawListing?.host_id) {
+    sendPaidBookingEmails({
+      bookingId: booking.id,
+      guestId: booking.guest_id,
+      hostId: rawListing.host_id,
+      listingTitle: rawListing.title || "PlayPower Stay",
+      checkIn: booking.check_in,
+      checkOut: booking.check_out,
+      guestsCount: booking.guests_count || 1,
+      totalPrice: Number(booking.total_price),
+      currency: booking.currency || "INR",
+    }).catch((err) => console.warn("[Payments Service] Failed to send booking emails:", err));
   }
 }
 
@@ -710,6 +729,9 @@ export async function confirmDemoBookingPayment(
       id,
       guest_id,
       listing_id,
+      check_in,
+      check_out,
+      guests_count,
       total_price,
       currency,
       status,
@@ -806,6 +828,21 @@ export async function confirmDemoBookingPayment(
       idempotencyKey: `notif_demo_paid_host_${booking.id}`,
       metadata: { bookingId: booking.id, listingId: rawListing.id },
     }).catch((err) => console.warn("Could not dispatch host notification:", err));
+  }
+
+  // Dispatch guest confirmation receipt & host reservation alert via Resend
+  if (booking.guest_id && rawListing?.host_id) {
+    sendPaidBookingEmails({
+      bookingId: booking.id,
+      guestId: booking.guest_id,
+      hostId: rawListing.host_id,
+      listingTitle: rawListing.title || "PlayPower Stay",
+      checkIn: booking.check_in,
+      checkOut: booking.check_out,
+      guestsCount: booking.guests_count || 1,
+      totalPrice: Number(booking.total_price),
+      currency: booking.currency || "INR",
+    }).catch((err) => console.warn("[Payments Service] Failed to send demo booking emails:", err));
   }
 
   return { success: true, bookingId: booking.id };

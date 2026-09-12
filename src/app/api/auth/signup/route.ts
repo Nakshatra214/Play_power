@@ -3,6 +3,7 @@ import { z } from "zod";
 import { signupSchema, formatZodError } from "@/lib/validation/schemas";
 import { authRateLimiter } from "@/lib/security/rate-limiter";
 import { supabaseAdmin } from "@/lib/supabase/server";
+import { sendWelcomeEmail } from "@/lib/email/service";
 
 export async function POST(request: Request) {
   try {
@@ -87,6 +88,14 @@ export async function POST(request: Request) {
         full_name: validated.fullName,
         role: "guest",
       });
+
+    // Send welcome email via Resend (fire-and-forget, fail-safe)
+    sendWelcomeEmail({
+      to: validated.email,
+      fullName: validated.fullName,
+    }).catch((err) => {
+      console.warn("[Signup] Failed to send welcome email:", err);
+    });
 
     return NextResponse.json(
       {
