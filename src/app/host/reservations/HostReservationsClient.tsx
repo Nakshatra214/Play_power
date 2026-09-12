@@ -34,6 +34,8 @@ export function HostReservationsClient({
     .filter((r) => r.status === "confirmed")
     .reduce((sum, r) => sum + r.totalPrice, 0);
 
+  const primaryCurrency = reservations[0]?.currency || "INR";
+
   const filteredReservations = reservations.filter((r) => {
     if (filterTab !== "all" && r.status !== filterTab) return false;
     if (searchQuery.trim()) {
@@ -99,7 +101,7 @@ export function HostReservationsClient({
               Confirmed Volume
             </div>
             <div className="text-2xl font-extrabold text-[#222222] mt-2">
-              {formatCurrency(totalRevenue)}
+              {formatCurrency(totalRevenue, primaryCurrency)}
             </div>
           </div>
         </div>
@@ -239,7 +241,7 @@ export function HostReservationsClient({
                         </td>
 
                         <td className="py-3.5 px-4 font-bold text-gray-900 whitespace-nowrap">
-                          {formatCurrency(res.totalPrice)}
+                          {formatCurrency(res.totalPrice, res.currency || primaryCurrency)}
                         </td>
 
                         <td className="py-3.5 px-4 whitespace-nowrap">

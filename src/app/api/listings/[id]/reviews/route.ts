@@ -7,6 +7,7 @@ import {
 } from "@/lib/data/reviews";
 import { createReviewSchema, formatZodError } from "@/lib/validation/schemas";
 import { reviewRateLimiter } from "@/lib/security/rate-limiter";
+import { isValidUuid } from "@/lib/validation/sanitizer";
 import { z } from "zod";
 
 /**
@@ -19,9 +20,9 @@ export async function GET(
 ) {
   const { id: listingId } = await props.params;
 
-  if (!listingId) {
+  if (!listingId || !isValidUuid(listingId)) {
     return NextResponse.json(
-      { error: { code: "BAD_REQUEST", message: "Listing ID is required." } },
+      { error: { code: "BAD_REQUEST", message: "Invalid listing ID format." } },
       { status: 400 }
     );
   }
@@ -72,9 +73,9 @@ export async function POST(
   }
 
   const { id: listingId } = await props.params;
-  if (!listingId) {
+  if (!listingId || !isValidUuid(listingId)) {
     return NextResponse.json(
-      { error: { code: "BAD_REQUEST", message: "Listing ID is required." } },
+      { error: { code: "BAD_REQUEST", message: "Invalid listing ID format." } },
       { status: 400 }
     );
   }

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth/server";
 import { getBookingPaymentStatus } from "@/lib/payments/service";
 import { BookingError } from "@/lib/data/bookings";
+import { isValidUuid } from "@/lib/validation/sanitizer";
 
 /**
  * GET /api/payments/[id]
@@ -27,12 +28,12 @@ export async function GET(
     }
 
     const { id: bookingId } = await props.params;
-    if (!bookingId) {
+    if (!bookingId || !isValidUuid(bookingId)) {
       return NextResponse.json(
         {
           error: {
             code: "BAD_REQUEST",
-            message: "Booking identifier is required.",
+            message: "Invalid booking identifier format.",
           },
         },
         { status: 400 }

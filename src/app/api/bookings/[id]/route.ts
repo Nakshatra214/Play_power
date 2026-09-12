@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser, AuthError } from "@/lib/auth/server";
 import { getBookingDetail, BookingError } from "@/lib/data/bookings";
+import { isValidUuid } from "@/lib/validation/sanitizer";
 
 interface RouteParams {
   params: Promise<{ id: string }>;
@@ -22,6 +23,17 @@ export async function GET(request: Request, { params }: RouteParams) {
     }
 
     const { id: bookingId } = await params;
+    if (!bookingId || !isValidUuid(bookingId)) {
+      return NextResponse.json(
+        {
+          error: {
+            code: "BAD_REQUEST",
+            message: "Invalid booking ID format.",
+          },
+        },
+        { status: 400 }
+      );
+    }
     const booking = await getBookingDetail(bookingId, user.id);
 
     return NextResponse.json({ booking });

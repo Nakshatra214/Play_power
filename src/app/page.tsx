@@ -3,6 +3,8 @@ import { Metadata } from "next";
 import { getListingById } from "@/lib/data/listing";
 import { ListingClientView } from "@/components/listing/ListingClientView";
 
+export const dynamic = "force-dynamic";
+
 export async function generateMetadata(): Promise<Metadata> {
   const listing = await getListingById("b0000000-0000-0000-0000-000000000001");
   return {

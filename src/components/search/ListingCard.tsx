@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { Star, ImageOff } from "lucide-react";
 import { ListingSearchResult } from "@/lib/types";
+import { formatCurrency } from "@/lib/utils";
 import { FavoriteButton } from "@/components/listing/FavoriteButton";
 
 interface ListingCardProps {
@@ -94,7 +95,7 @@ export function ListingCard({ listing }: ListingCardProps) {
         </p>
 
         <div className="mt-2 text-sm text-[#222222]">
-          <span className="font-semibold">${listing.pricePerNight.toLocaleString()}</span>{" "}
+          <span className="font-semibold">{formatCurrency(listing.pricePerNight, listing.currency)}</span>{" "}
           <span className="font-normal text-[#717171]">night</span>
         </div>
       </Link>

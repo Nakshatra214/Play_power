@@ -8,6 +8,8 @@ export const metadata = {
   description: "View and manage your saved rental properties.",
 };
 
+export const dynamic = "force-dynamic";
+
 export default async function WishlistPage() {
   const user = await getCurrentUser();
   if (!user) {

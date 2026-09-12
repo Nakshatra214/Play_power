@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getListingUnavailableDates, BookingError } from "@/lib/data/bookings";
 import { supabaseAdmin } from "@/lib/supabase/server";
 import { bookingRateLimiter } from "@/lib/security/rate-limiter";
+import { isValidUuid } from "@/lib/validation/sanitizer";
 
 interface RouteParams {
   params: Promise<{ id: string }>;
@@ -10,6 +11,18 @@ interface RouteParams {
 export async function GET(request: Request, { params }: RouteParams) {
   try {
     const { id: listingId } = await params;
+
+    if (!listingId || !isValidUuid(listingId)) {
+      return NextResponse.json(
+        {
+          error: {
+            code: "BAD_REQUEST",
+            message: "Invalid listing ID format.",
+          },
+        },
+        { status: 400 }
+      );
+    }
 
     // 1. Rate limiting
     const ip =

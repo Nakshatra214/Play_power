@@ -13,6 +13,7 @@ export default defineConfig({
       "tests/integration/**/*.{test,spec}.{ts,tsx}",
     ],
     exclude: ["tests/e2e/**", "node_modules/**"],
+    fileParallelism: false,
   },
   resolve: {
     alias: {

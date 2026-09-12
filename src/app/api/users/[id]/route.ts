@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getPublicProfileById } from "@/lib/data/profiles";
+import { isValidUuid } from "@/lib/validation/sanitizer";
 
 /**
  * GET /api/users/[id]
@@ -12,7 +13,7 @@ export async function GET(
 ) {
   const { id } = await props.params;
 
-  if (!id || typeof id !== "string") {
+  if (!id || typeof id !== "string" || !isValidUuid(id)) {
     return NextResponse.json(
       { error: { code: "BAD_REQUEST", message: "Invalid user ID format." } },
       { status: 400 }

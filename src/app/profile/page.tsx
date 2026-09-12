@@ -7,6 +7,8 @@ export const metadata = {
   description: "Manage your personal profile and account settings.",
 };
 
+export const dynamic = "force-dynamic";
+
 export default async function ProfilePage() {
   const user = await getCurrentUser();
   if (!user) {

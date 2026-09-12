@@ -122,6 +122,7 @@ export function ListingClientView({ listing }: ListingClientViewProps) {
               reviews={listing.reviews}
             />
             <LocationMap
+              title={listing.title}
               city={listing.city}
               state={listing.state}
               country={listing.country}

@@ -1,6 +1,7 @@
 import { supabase, isSupabaseConfigured } from "../supabase/client";
 import { SearchParamsInput } from "../validation/schemas";
 import { ListingSearchResult, SearchResponse } from "../types";
+import { getCached, setCached } from "../redis";
 
 interface DbPhoto {
   id: string;
@@ -26,6 +27,18 @@ interface DbReview {
 export async function searchListings(params: SearchParamsInput): Promise<SearchResponse> {
   if (!isSupabaseConfigured) {
     throw new Error("Supabase is not configured. Missing NEXT_PUBLIC_SUPABASE_URL or NEXT_PUBLIC_SUPABASE_ANON_KEY.");
+  }
+
+  // Generate deterministic cache key based on sorted query parameters
+  const sortedEntries = Object.entries(params)
+    .filter(([, v]) => v !== undefined && v !== null && v !== "")
+    .sort(([a], [b]) => a.localeCompare(b));
+  const queryFingerprint = Buffer.from(JSON.stringify(sortedEntries)).toString("base64");
+  const cacheKey = `cache:search:${queryFingerprint}`;
+
+  const cached = await getCached<SearchResponse>(cacheKey);
+  if (cached) {
+    return cached;
   }
 
   const page = Math.max(1, params.page || 1);
@@ -69,7 +82,7 @@ export async function searchListings(params: SearchParamsInput): Promise<SearchR
 
     // If no listing possesses all requested amenities, return empty result immediately
     if (matchingListingIdsFromAmenities.length === 0) {
-      return {
+      const emptyResult: SearchResponse = {
         data: [],
         pagination: {
           page,
@@ -78,6 +91,8 @@ export async function searchListings(params: SearchParamsInput): Promise<SearchR
           totalPages: 0,
         },
       };
+      await setCached(cacheKey, emptyResult, 60);
+      return emptyResult;
     }
   }
 
@@ -269,7 +284,7 @@ export async function searchListings(params: SearchParamsInput): Promise<SearchR
     results.sort((a, b) => b.rating - a.rating);
   }
 
-  return {
+  const searchResponse: SearchResponse = {
     data: results,
     pagination: {
       page,
@@ -278,4 +293,8 @@ export async function searchListings(params: SearchParamsInput): Promise<SearchR
       totalPages,
     },
   };
+
+  await setCached(cacheKey, searchResponse, 60);
+
+  return searchResponse;
 }

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth/server";
 import { checkReviewEligibility } from "@/lib/data/reviews";
+import { isValidUuid } from "@/lib/validation/sanitizer";
 
 /**
  * GET /api/listings/[id]/reviews/eligibility
@@ -16,9 +17,9 @@ export async function GET(
   }
 
   const { id: listingId } = await props.params;
-  if (!listingId) {
+  if (!listingId || !isValidUuid(listingId)) {
     return NextResponse.json(
-      { error: { code: "BAD_REQUEST", message: "Listing ID is required." } },
+      { error: { code: "BAD_REQUEST", message: "Invalid listing ID format." } },
       { status: 400 }
     );
   }

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth/server";
 import { markNotificationAsRead, NotificationError } from "@/lib/data/notifications";
+import { isValidUuid } from "@/lib/validation/sanitizer";
 
 /**
  * PATCH /api/notifications/[id]/read
@@ -19,9 +20,9 @@ export async function PATCH(
   }
 
   const { id: notificationId } = await props.params;
-  if (!notificationId) {
+  if (!notificationId || !isValidUuid(notificationId)) {
     return NextResponse.json(
-      { error: { code: "BAD_REQUEST", message: "Notification ID is required." } },
+      { error: { code: "BAD_REQUEST", message: "Invalid notification ID format." } },
       { status: 400 }
     );
   }

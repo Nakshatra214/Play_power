@@ -695,6 +695,14 @@ export async function confirmDemoBookingPayment(
   bookingId: string,
   guestId: string
 ): Promise<{ success: boolean; bookingId: string }> {
+  if (process.env.NODE_ENV === "production" && process.env.ALLOW_DEMO_PAYMENTS !== "true") {
+    throw new BookingError(
+      "FORBIDDEN",
+      "Demo payment confirmations are disabled in production environment.",
+      403
+    );
+  }
+
   // 1. Retrieve booking
   const { data: booking, error } = await supabaseAdmin
     .from("bookings")

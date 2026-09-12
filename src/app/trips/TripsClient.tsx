@@ -216,7 +216,7 @@ export function TripsClient({ initialBookings }: TripsClientProps) {
                           Total paid
                         </div>
                         <div className="text-base font-bold text-[#222222]">
-                          {formatCurrency(booking.totalPrice)}
+                          {formatCurrency(booking.totalPrice, booking.currency)}
                         </div>
                       </div>
 

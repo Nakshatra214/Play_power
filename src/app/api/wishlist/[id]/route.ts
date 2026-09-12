@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth/server";
 import { removeFromWishlist, WishlistError } from "@/lib/data/wishlist";
 import { bookingRateLimiter } from "@/lib/security/rate-limiter";
+import { isValidUuid } from "@/lib/validation/sanitizer";
 
 /**
  * DELETE /api/wishlist/[id]
@@ -20,9 +21,9 @@ export async function DELETE(
   }
 
   const { id: listingId } = await props.params;
-  if (!listingId) {
+  if (!listingId || !isValidUuid(listingId)) {
     return NextResponse.json(
-      { error: { code: "BAD_REQUEST", message: "Listing ID is required." } },
+      { error: { code: "BAD_REQUEST", message: "Invalid listing ID format." } },
       { status: 400 }
     );
   }

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth/server";
 import { deleteReview, ReviewError } from "@/lib/data/reviews";
+import { isValidUuid } from "@/lib/validation/sanitizer";
 
 /**
  * DELETE /api/reviews/[id]
@@ -19,9 +20,9 @@ export async function DELETE(
   }
 
   const { id: reviewId } = await props.params;
-  if (!reviewId) {
+  if (!reviewId || !isValidUuid(reviewId)) {
     return NextResponse.json(
-      { error: { code: "BAD_REQUEST", message: "Review ID is required." } },
+      { error: { code: "BAD_REQUEST", message: "Invalid review ID format." } },
       { status: 400 }
     );
   }

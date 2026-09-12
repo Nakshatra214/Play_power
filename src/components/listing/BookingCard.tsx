@@ -242,6 +242,8 @@ export function BookingCard({ listing, checkIn, checkOut, onDateChange }: Bookin
     }
   };
 
+  const activeCurrency = rawServerQuote?.currency || listing.currency || "INR";
+
   return (
     <div ref={cardRef} className="sticky top-28 w-full max-w-[370px]">
       <div className="bg-white border border-[#DDDDDD] rounded-2xl p-6 shadow-[0_6px_16px_rgba(0,0,0,0.12)]">
@@ -249,7 +251,7 @@ export function BookingCard({ listing, checkIn, checkOut, onDateChange }: Bookin
         <div className="flex items-baseline justify-between mb-6">
           <div>
             <span className="text-[22px] font-bold text-[#222222]">
-              {formatCurrency(pricePerNight)}
+              {formatCurrency(pricePerNight, activeCurrency)}
             </span>
             <span className="text-[15px] text-[#717171] ml-1">night</span>
           </div>
@@ -408,24 +410,24 @@ export function BookingCard({ listing, checkIn, checkOut, onDateChange }: Bookin
               <>
                 <div className="flex items-center justify-between">
                   <span className="underline">
-                    {formatCurrency(pricePerNight)} x {nights} night{nights > 1 ? "s" : ""}
+                    {formatCurrency(pricePerNight, activeCurrency)} x {nights} night{nights > 1 ? "s" : ""}
                   </span>
-                  <span>{formatCurrency(subtotal)}</span>
+                  <span>{formatCurrency(subtotal, activeCurrency)}</span>
                 </div>
 
                 <div className="flex items-center justify-between">
                   <span className="underline">Cleaning fee</span>
-                  <span>{formatCurrency(cleaningFee)}</span>
+                  <span>{formatCurrency(cleaningFee, activeCurrency)}</span>
                 </div>
 
                 <div className="flex items-center justify-between">
                   <span className="underline">Airbnb service fee</span>
-                  <span>{formatCurrency(serviceFee)}</span>
+                  <span>{formatCurrency(serviceFee, activeCurrency)}</span>
                 </div>
 
                 <div className="pt-4 border-t border-[#EBEBEB] flex items-center justify-between font-bold text-base text-[#222222]">
                   <span>Total before taxes</span>
-                  <span>{formatCurrency(totalPrice)}</span>
+                  <span>{formatCurrency(totalPrice, activeCurrency)}</span>
                 </div>
               </>
             )}

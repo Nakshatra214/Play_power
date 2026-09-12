@@ -4,6 +4,7 @@ import { hostRateLimiter } from "@/lib/security/rate-limiter";
 import { supabaseAdmin } from "@/lib/supabase/server";
 import { addListingPhoto } from "@/lib/data/host-listings";
 import { handleHostApiError } from "@/lib/api/error-response";
+import { isValidUuid, sanitizeText } from "@/lib/validation/sanitizer";
 
 interface RouteContext {
   params: Promise<{ id: string }>;
@@ -21,6 +22,12 @@ const MAX_FILE_SIZE_BYTES = 5 * 1024 * 1024; // 5 MB
 export async function POST(request: NextRequest, { params }: RouteContext) {
   try {
     const { id: listingId } = await params;
+    if (!listingId || !isValidUuid(listingId)) {
+      return NextResponse.json(
+        { error: { code: "BAD_REQUEST", message: "Invalid listing ID format." } },
+        { status: 400 }
+      );
+    }
     const profile = await requireHost();
 
     // 1. Rate limiting
@@ -38,8 +45,10 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
     // 3. Parse Multipart Form Data
     const formData = await request.formData();
     const file = formData.get("file") as File | null;
-    const roomLabel = (formData.get("roomLabel") as string) || null;
-    const caption = (formData.get("caption") as string) || null;
+    const rawRoomLabel = (formData.get("roomLabel") as string) || null;
+    const rawCaption = (formData.get("caption") as string) || null;
+    const roomLabel = rawRoomLabel ? sanitizeText(rawRoomLabel) : null;
+    const caption = rawCaption ? sanitizeText(rawCaption) : null;
     const isHero = formData.get("isHero") === "true";
 
     if (!file || typeof file === "string") {

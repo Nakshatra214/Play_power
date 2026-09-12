@@ -48,8 +48,8 @@ describe("Stage 2 Search API: GET /api/search Integration Tests", () => {
     expect(insideBody.data.length).toBeGreaterThan(0);
     expect(insideBody.data[0].pricePerNight).toBe(650);
 
-    // Query minPrice $800 should exclude it
-    const outsideReq = new NextRequest("http://localhost:3000/api/search?minPrice=800");
+    // Query Aspen with minPrice $800 should exclude it
+    const outsideReq = new NextRequest("http://localhost:3000/api/search?destination=Aspen&minPrice=800");
     const outsideRes = await searchRoute(outsideReq);
     const outsideBody = await outsideRes.json();
     expect(outsideBody.data.length).toBe(0);
@@ -58,7 +58,7 @@ describe("Stage 2 Search API: GET /api/search Integration Tests", () => {
   it("filters listings by guest capacity (adults + children)", async () => {
     // Aspen listing capacity is 8 guests
     // Query 4 adults should include it
-    const validReq = new NextRequest("http://localhost:3000/api/search?adults=4&children=2");
+    const validReq = new NextRequest("http://localhost:3000/api/search?destination=Aspen&adults=4&children=2");
     const validRes = await searchRoute(validReq);
     const validBody = await validRes.json();
     expect(validBody.data.length).toBeGreaterThan(0);
@@ -77,8 +77,8 @@ describe("Stage 2 Search API: GET /api/search Integration Tests", () => {
     const matchBody = await matchRes.json();
     expect(matchBody.data.length).toBeGreaterThan(0);
 
-    // "Cabin" not in DB
-    const noMatchReq = new NextRequest("http://localhost:3000/api/search?propertyType=Apartment");
+    // "Treehouse" not in DB
+    const noMatchReq = new NextRequest("http://localhost:3000/api/search?propertyType=Treehouse");
     const noMatchRes = await searchRoute(noMatchReq);
     const noMatchBody = await noMatchRes.json();
     expect(noMatchBody.data.length).toBe(0);

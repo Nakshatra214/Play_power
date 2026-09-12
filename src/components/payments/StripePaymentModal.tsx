@@ -28,10 +28,12 @@ interface StripePaymentModalProps {
 function CheckoutForm({
   bookingId,
   totalPrice,
+  currency = "USD",
   onSuccess,
 }: {
   bookingId: string;
   totalPrice: number;
+  currency?: string;
   onSuccess: (bookingId: string) => void;
 }) {
   const stripe = useStripe();
@@ -133,7 +135,7 @@ function CheckoutForm({
         ) : (
           <>
             <Lock className="w-4 h-4" />
-            <span>Pay {formatCurrency(totalPrice)}</span>
+            <span>Pay {formatCurrency(totalPrice, currency)}</span>
           </>
         )}
       </button>
@@ -149,10 +151,12 @@ function CheckoutForm({
 function DemoCheckoutForm({
   bookingId,
   totalPrice,
+  currency = "USD",
   onSuccess,
 }: {
   bookingId: string;
   totalPrice: number;
+  currency?: string;
   onSuccess: (bookingId: string) => void;
 }) {
   const [isProcessing, setIsProcessing] = useState(false);
@@ -263,7 +267,7 @@ function DemoCheckoutForm({
         ) : (
           <>
             <Lock className="w-4 h-4" />
-            <span>Pay {formatCurrency(totalPrice)} & Confirm</span>
+            <span>Pay {formatCurrency(totalPrice, currency)} & Confirm</span>
           </>
         )}
       </button>
@@ -378,7 +382,7 @@ export function StripePaymentModal({
           <div className="bg-gray-50 rounded-xl p-4 flex items-center justify-between border border-gray-100">
             <div>
               <span className="text-xs text-gray-500">Total amount due</span>
-              <p className="text-2xl font-bold text-gray-900">{formatCurrency(totalPrice)}</p>
+              <p className="text-2xl font-bold text-gray-900">{formatCurrency(totalPrice, currency)}</p>
             </div>
             <div className="text-right text-xs text-gray-500">
               <span>Currency: {currency}</span>
@@ -402,6 +406,7 @@ export function StripePaymentModal({
               <CheckoutForm
                 bookingId={bookingId}
                 totalPrice={totalPrice}
+                currency={currency}
                 onSuccess={onSuccess}
               />
             </Elements>
@@ -410,6 +415,7 @@ export function StripePaymentModal({
               <DemoCheckoutForm
                 bookingId={bookingId}
                 totalPrice={totalPrice}
+                currency={currency}
                 onSuccess={onSuccess}
               />
 

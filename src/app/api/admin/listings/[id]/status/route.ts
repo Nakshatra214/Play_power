@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireAdmin, AuthError } from "@/lib/auth/server";
 import { moderateListingStatus, AdminActionError } from "@/lib/data/admin";
 import { moderateListingSchema, formatZodError } from "@/lib/validation/schemas";
+import { isValidUuid } from "@/lib/validation/sanitizer";
 
 export async function PATCH(
   request: NextRequest,
@@ -10,6 +11,12 @@ export async function PATCH(
   try {
     const admin = await requireAdmin();
     const { id } = await params;
+    if (!id || !isValidUuid(id)) {
+      return NextResponse.json(
+        { error: { code: "BAD_REQUEST", message: "Invalid listing ID format." } },
+        { status: 400 }
+      );
+    }
 
     const body = await request.json();
     const parsed = moderateListingSchema.safeParse(body);

@@ -6,6 +6,14 @@ import {
   UpdateListingInput,
   validatePublishReadiness,
 } from "@/lib/validation/schemas";
+import { getCached, setCached, deleteCached, deletePattern } from "@/lib/redis";
+
+async function invalidateListingCache(listingId: string): Promise<void> {
+  await Promise.allSettled([
+    deleteCached(`cache:listing:${listingId}`),
+    deletePattern("cache:search:*"),
+  ]);
+}
 
 export interface HostListingSummary {
   id: string;
@@ -375,6 +383,7 @@ export async function updateHostListing(
     }
   }
 
+  await invalidateListingCache(listingId);
   return getHostListingById(listingId, hostId);
 }
 
@@ -435,6 +444,7 @@ export async function publishListing(
     throw new Error(`Failed to publish listing: ${error.message}`);
   }
 
+  await invalidateListingCache(listingId);
   return getHostListingById(listingId, hostId);
 }
 
@@ -460,6 +470,7 @@ export async function archiveListing(
     throw new Error(`Failed to archive listing: ${error.message}`);
   }
 
+  await invalidateListingCache(listingId);
   return getHostListingById(listingId, hostId);
 }
 
@@ -467,6 +478,12 @@ export async function archiveListing(
  * Returns all available amenities from the lookup table.
  */
 export async function getAvailableAmenities(): Promise<AmenityOption[]> {
+  const cacheKey = "cache:amenities";
+  const cached = await getCached<AmenityOption[]>(cacheKey);
+  if (cached) {
+    return cached;
+  }
+
   const { data: rows, error } = await supabaseAdmin
     .from("amenities")
     .select("id, key, label, category, icon_key")
@@ -486,13 +503,17 @@ export async function getAvailableAmenities(): Promise<AmenityOption[]> {
     icon_key: string | null;
   }
 
-  return ((rows || []) as RawAmenity[]).map((r) => ({
+  const amenities = ((rows || []) as RawAmenity[]).map((r) => ({
     id: r.id,
     key: r.key,
     label: r.label,
     category: r.category,
     iconKey: r.icon_key,
   }));
+
+  await setCached(cacheKey, amenities, 3600);
+
+  return amenities;
 }
 
 /**
@@ -545,6 +566,8 @@ export async function addListingPhoto(
   if (error || !inserted) {
     throw new Error(`Failed to save listing photo: ${error?.message}`);
   }
+
+  await invalidateListingCache(listingId);
 
   return {
     id: inserted.id,
@@ -617,6 +640,8 @@ export async function deleteListingPhoto(
     console.warn("Could not delete file from Supabase storage:", err);
   }
 
+  await invalidateListingCache(listingId);
+
   return { success: true };
 }
 
@@ -643,6 +668,8 @@ export async function reorderListingPhotos(
       .eq("id", item.id)
       .eq("listing_id", listingId);
   }
+
+  await invalidateListingCache(listingId);
 
   const updatedListing = await getHostListingById(listingId, hostId);
   return updatedListing.photos;

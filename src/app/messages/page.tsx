@@ -8,6 +8,8 @@ export const metadata = {
   description: "Chat with hosts and guests regarding rental reservations.",
 };
 
+export const dynamic = "force-dynamic";
+
 export default async function MessagesPage(props: {
   searchParams: Promise<{ conversationId?: string }>;
 }) {

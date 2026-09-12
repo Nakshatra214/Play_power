@@ -1,5 +1,6 @@
 import { Listing } from "../types";
 import { supabase, isSupabaseConfigured } from "../supabase/client";
+import { getCached, setCached } from "../redis";
 
 export async function getListingById(
   id: string,
@@ -7,6 +8,14 @@ export async function getListingById(
 ): Promise<Listing> {
   if (!isSupabaseConfigured) {
     throw new Error("Supabase is not configured. Missing NEXT_PUBLIC_SUPABASE_URL or NEXT_PUBLIC_SUPABASE_ANON_KEY.");
+  }
+
+  const cacheKey = `cache:listing:${id}`;
+  if (!options?.allowDrafts) {
+    const cached = await getCached<Listing>(cacheKey);
+    if (cached) {
+      return cached;
+    }
   }
 
   try {
@@ -112,7 +121,7 @@ interface DbReview {
       ? Number((reviews.reduce((acc, r) => acc + r.rating, 0) / reviews.length).toFixed(2))
       : 5.0;
 
-    return {
+    const result: Listing = {
       id: listingData.id,
       title: listingData.title,
       subtitle: listingData.subtitle || `${listingData.property_type} in ${listingData.city}, ${listingData.state || listingData.country}`,
@@ -149,6 +158,12 @@ interface DbReview {
       amenities,
       reviews,
     };
+
+    if (!options?.allowDrafts) {
+      await setCached(cacheKey, result, 300);
+    }
+
+    return result;
   } catch (err) {
     console.error(`Error loading listing [${id}]:`, err);
     throw err;

@@ -233,31 +233,31 @@ export function TripDetailClient({ initialBooking }: TripDetailClientProps) {
               <div className="space-y-3 text-sm text-gray-700">
                 <div className="flex justify-between items-center">
                   <span>
-                    {formatCurrency(booking.listing.pricePerNight)} x {booking.nights} night
+                    {formatCurrency(booking.listing.pricePerNight, booking.currency)} x {booking.nights} night
                     {booking.nights > 1 ? "s" : ""}
                   </span>
                   <span className="font-medium text-[#222222]">
-                    {formatCurrency(booking.subtotal)}
+                    {formatCurrency(booking.subtotal, booking.currency)}
                   </span>
                 </div>
 
                 <div className="flex justify-between items-center">
                   <span>Cleaning fee</span>
                   <span className="font-medium text-[#222222]">
-                    {formatCurrency(booking.cleaningFee)}
+                    {formatCurrency(booking.cleaningFee, booking.currency)}
                   </span>
                 </div>
 
                 <div className="flex justify-between items-center">
                   <span>Airbnb service fee</span>
                   <span className="font-medium text-[#222222]">
-                    {formatCurrency(booking.serviceFee)}
+                    {formatCurrency(booking.serviceFee, booking.currency)}
                   </span>
                 </div>
 
                 <div className="pt-4 border-t border-[#EBEBEB] flex justify-between items-center text-base font-bold text-[#222222]">
                   <span>Total paid</span>
-                  <span>{formatCurrency(booking.totalPrice)}</span>
+                  <span>{formatCurrency(booking.totalPrice, booking.currency)}</span>
                 </div>
               </div>
 

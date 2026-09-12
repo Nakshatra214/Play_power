@@ -17,6 +17,18 @@ const demoConfirmSchema = z.object({
  */
 export async function POST(request: Request) {
   try {
+    if (process.env.NODE_ENV === "production" && process.env.ALLOW_DEMO_PAYMENTS !== "true") {
+      return NextResponse.json(
+        {
+          error: {
+            code: "FORBIDDEN",
+            message: "Demo payments are disabled in production environment.",
+          },
+        },
+        { status: 403 }
+      );
+    }
+
     const user = await getCurrentUser();
     if (!user) {
       return NextResponse.json(

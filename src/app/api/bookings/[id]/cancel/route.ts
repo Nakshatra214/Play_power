@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getCurrentUser, AuthError } from "@/lib/auth/server";
 import { cancelBooking, BookingError } from "@/lib/data/bookings";
 import { bookingRateLimiter } from "@/lib/security/rate-limiter";
+import { isValidUuid } from "@/lib/validation/sanitizer";
 
 interface RouteParams {
   params: Promise<{ id: string }>;
@@ -22,6 +23,19 @@ export async function POST(request: Request, { params }: RouteParams) {
       );
     }
 
+    const { id: bookingId } = await params;
+    if (!bookingId || !isValidUuid(bookingId)) {
+      return NextResponse.json(
+        {
+          error: {
+            code: "BAD_REQUEST",
+            message: "Invalid booking ID format.",
+          },
+        },
+        { status: 400 }
+      );
+    }
+
     // Rate limiting (10 cancel actions per minute)
     const rateLimit = await bookingRateLimiter.check(`cancel:${user.id}`, 10, 60_000);
     if (!rateLimit.allowed) {
@@ -37,7 +51,6 @@ export async function POST(request: Request, { params }: RouteParams) {
       );
     }
 
-    const { id: bookingId } = await params;
     const cancelledBooking = await cancelBooking(bookingId, user.id);
 
     return NextResponse.json({

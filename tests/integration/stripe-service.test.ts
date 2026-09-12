@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { POST as handleCreateIntent } from "@/app/api/payments/create-intent/route";
 import { GET as handleGetPaymentStatus } from "@/app/api/payments/[id]/route";
+import { POST as handleDemoConfirm } from "@/app/api/payments/demo-confirm/route";
 import { supabaseAdmin } from "@/lib/supabase/server";
 import { createBookingAtomic } from "@/lib/data/bookings";
 import { toMinorUnits } from "@/lib/payments/pricing";
@@ -121,4 +122,47 @@ describe("Stage 5 Integration: Stripe Payment Service & Security Boundaries", ()
       );
     });
   });
+
+  describe("POST /api/payments/demo-confirm (Security & Production Gate)", () => {
+    it("rejects unauthenticated demo confirm requests with 401", async () => {
+      const request = new Request("http://localhost:3000/api/payments/demo-confirm", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ bookingId: dummyUUID }),
+      });
+
+      const response = await handleDemoConfirm(request);
+      expect(response.status).toBe(401);
+
+      const body = await response.json();
+      expect(body.error.code).toBe("UNAUTHORIZED");
+    });
+
+    it("strictly blocks demo confirm in production environment unless explicitly allowed", async () => {
+      const origEnv = process.env.NODE_ENV;
+      const origAllow = process.env.ALLOW_DEMO_PAYMENTS;
+      try {
+        (process.env as Record<string, string | undefined>).NODE_ENV = "production";
+        delete process.env.ALLOW_DEMO_PAYMENTS;
+
+        const request = new Request("http://localhost:3000/api/payments/demo-confirm", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ bookingId: dummyUUID }),
+        });
+
+        const response = await handleDemoConfirm(request);
+        expect(response.status).toBe(403);
+
+        const body = await response.json();
+        expect(body.error.code).toBe("FORBIDDEN");
+      } finally {
+        (process.env as Record<string, string | undefined>).NODE_ENV = origEnv;
+        if (origAllow !== undefined) {
+          process.env.ALLOW_DEMO_PAYMENTS = origAllow;
+        }
+      }
+    });
+  });
 });
+

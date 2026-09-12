@@ -1,11 +1,39 @@
 import { z } from "zod";
+import {
+  isValidUuid,
+  sanitizeText,
+  sanitizeEmail,
+  sanitizeSafeUrl,
+  sanitizeSearchTerm,
+  stripControlChars,
+} from "./sanitizer";
+
+export {
+  isValidUuid,
+  sanitizeText,
+  sanitizeEmail,
+  sanitizeSafeUrl,
+  sanitizeSearchTerm,
+  stripControlChars,
+};
+
+/**
+ * Reusable schema for standard UUID parameters and identifiers.
+ */
+export const uuidParamSchema = z
+  .string()
+  .trim()
+  .refine((val) => isValidUuid(val), {
+    message: "Invalid identifier format. Must be a valid UUID.",
+  });
 
 export const loginSchema = z.object({
   email: z
     .string()
     .trim()
     .min(1, "Email is required")
-    .email("Please provide a valid email address"),
+    .email("Please provide a valid email address")
+    .transform(sanitizeEmail),
   password: z
     .string()
     .min(1, "Password is required")
@@ -17,14 +45,15 @@ export type LoginInput = z.infer<typeof loginSchema>;
 export const signupSchema = z.object({
   fullName: z
     .string()
-    .trim()
-    .min(2, "Full name must be at least 2 characters")
-    .max(100, "Full name must be at most 100 characters"),
+    .transform((val) => sanitizeText(val, { maxLength: 100 }))
+    .refine((val) => val.length >= 2, "Full name must be at least 2 characters")
+    .refine((val) => val.length <= 100, "Full name must be at most 100 characters"),
   email: z
     .string()
     .trim()
     .min(1, "Email is required")
-    .email("Please provide a valid email address"),
+    .email("Please provide a valid email address")
+    .transform(sanitizeEmail),
   password: z
     .string()
     .min(8, "Password must be at least 8 characters")
@@ -117,8 +146,7 @@ export const searchParamsSchema = z
   .object({
     destination: z
       .string()
-      .trim()
-      .max(100, "Destination must not exceed 100 characters")
+      .transform((val) => sanitizeSearchTerm(val))
       .optional()
       .transform((val) => (val && val.length > 0 ? val : undefined)),
     checkIn: z
@@ -167,8 +195,7 @@ export const searchParamsSchema = z
       .optional(),
     propertyType: z
       .string()
-      .trim()
-      .max(50, "Property type must not exceed 50 characters")
+      .transform((val) => sanitizeText(val, { maxLength: 50 }))
       .optional()
       .transform((val) => (val && val.length > 0 ? val : undefined)),
     bedrooms: z.coerce
@@ -193,11 +220,10 @@ export const searchParamsSchema = z
       .optional()
       .transform((val) => {
         if (!val) return [];
-        if (Array.isArray(val)) return val.filter(Boolean);
-        return val
-          .split(",")
-          .map((s) => s.trim().toLowerCase())
-          .filter(Boolean);
+        const rawList = Array.isArray(val) ? val : val.split(",");
+        return rawList
+          .map((s) => sanitizeText(s).toLowerCase())
+          .filter((s) => s.length > 0);
       }),
     rating: z.coerce
       .number()
@@ -249,44 +275,126 @@ const uuidRegex = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-
 export const createListingDraftSchema = z.object({
   title: z
     .string()
-    .trim()
-    .min(1, "Title is required")
-    .max(100, "Title must not exceed 100 characters"),
-  subtitle: z.string().trim().max(200).optional(),
-  description: z.string().trim().max(5000).optional(),
-  propertyType: z.string().trim().max(50).optional().default("Entire villa"),
-  addressLine: z.string().trim().max(200).optional().default(""),
-  city: z.string().trim().max(100).optional().default(""),
-  state: z.string().trim().max(100).optional(),
-  country: z.string().trim().max(100).optional().default(""),
-  postalCode: z.string().trim().max(20).optional(),
+    .transform((val) => sanitizeText(val))
+    .refine((val) => val.length >= 1, "Title is required")
+    .refine((val) => val.length <= 100, "Title must not exceed 100 characters"),
+  subtitle: z
+    .string()
+    .transform((val) => sanitizeText(val))
+    .refine((val) => val.length <= 200, "Subtitle must not exceed 200 characters")
+    .optional(),
+  description: z
+    .string()
+    .transform((val) => sanitizeText(val, { allowMultiline: true }))
+    .refine((val) => val.length <= 5000, "Description must not exceed 5000 characters")
+    .optional(),
+  propertyType: z
+    .string()
+    .transform((val) => sanitizeText(val))
+    .refine((val) => val.length <= 50, "Property type must not exceed 50 characters")
+    .optional()
+    .default("Entire villa"),
+  addressLine: z
+    .string()
+    .transform((val) => sanitizeText(val))
+    .refine((val) => val.length <= 200, "Address must not exceed 200 characters")
+    .optional()
+    .default(""),
+  city: z
+    .string()
+    .transform((val) => sanitizeText(val))
+    .refine((val) => val.length <= 100, "City must not exceed 100 characters")
+    .optional()
+    .default(""),
+  state: z
+    .string()
+    .transform((val) => sanitizeText(val))
+    .refine((val) => val.length <= 100, "State must not exceed 100 characters")
+    .optional(),
+  country: z
+    .string()
+    .transform((val) => sanitizeText(val))
+    .refine((val) => val.length <= 100, "Country must not exceed 100 characters")
+    .optional()
+    .default(""),
+  postalCode: z
+    .string()
+    .transform((val) => sanitizeText(val))
+    .refine((val) => val.length <= 20, "Postal code must not exceed 20 characters")
+    .optional(),
   guests: z.coerce.number().int().min(1).max(50).optional().default(1),
   bedrooms: z.coerce.number().int().min(0).max(50).optional().default(0),
   beds: z.coerce.number().int().min(1).max(50).optional().default(1),
   bathrooms: z.coerce.number().min(0).max(50).optional().default(1),
   pricePerNight: z.coerce.number().min(10, "Nightly price must be at least $10").max(100000).optional().default(100),
-  currency: z.string().trim().max(10).optional().default("USD"),
+  currency: z
+    .string()
+    .transform((val) => sanitizeText(val).toUpperCase())
+    .refine((val) => val.length <= 10, "Currency code must not exceed 10 characters")
+    .optional()
+    .default("USD"),
   amenityIds: z.array(z.string().regex(uuidRegex, "Invalid amenity ID")).optional().default([]),
 });
 
 export type CreateListingDraftInput = z.infer<typeof createListingDraftSchema>;
 
 export const updateListingSchema = z.object({
-  title: z.string().trim().min(1, "Title cannot be empty").max(100).optional(),
-  subtitle: z.string().trim().max(200).optional(),
-  description: z.string().trim().max(5000).optional(),
-  propertyType: z.string().trim().max(50).optional(),
-  addressLine: z.string().trim().max(200).optional(),
-  city: z.string().trim().max(100).optional(),
-  state: z.string().trim().max(100).optional(),
-  country: z.string().trim().max(100).optional(),
-  postalCode: z.string().trim().max(20).optional(),
+  title: z
+    .string()
+    .transform((val) => sanitizeText(val))
+    .refine((val) => val.length >= 1, "Title cannot be empty")
+    .refine((val) => val.length <= 100, "Title must not exceed 100 characters")
+    .optional(),
+  subtitle: z
+    .string()
+    .transform((val) => sanitizeText(val))
+    .refine((val) => val.length <= 200, "Subtitle must not exceed 200 characters")
+    .optional(),
+  description: z
+    .string()
+    .transform((val) => sanitizeText(val, { allowMultiline: true }))
+    .refine((val) => val.length <= 5000, "Description must not exceed 5000 characters")
+    .optional(),
+  propertyType: z
+    .string()
+    .transform((val) => sanitizeText(val))
+    .refine((val) => val.length <= 50, "Property type must not exceed 50 characters")
+    .optional(),
+  addressLine: z
+    .string()
+    .transform((val) => sanitizeText(val))
+    .refine((val) => val.length <= 200, "Address must not exceed 200 characters")
+    .optional(),
+  city: z
+    .string()
+    .transform((val) => sanitizeText(val))
+    .refine((val) => val.length <= 100, "City must not exceed 100 characters")
+    .optional(),
+  state: z
+    .string()
+    .transform((val) => sanitizeText(val))
+    .refine((val) => val.length <= 100, "State must not exceed 100 characters")
+    .optional(),
+  country: z
+    .string()
+    .transform((val) => sanitizeText(val))
+    .refine((val) => val.length <= 100, "Country must not exceed 100 characters")
+    .optional(),
+  postalCode: z
+    .string()
+    .transform((val) => sanitizeText(val))
+    .refine((val) => val.length <= 20, "Postal code must not exceed 20 characters")
+    .optional(),
   guests: z.coerce.number().int().min(1).max(50).optional(),
   bedrooms: z.coerce.number().int().min(0).max(50).optional(),
   beds: z.coerce.number().int().min(1).max(50).optional(),
   bathrooms: z.coerce.number().min(0).max(50).optional(),
   pricePerNight: z.coerce.number().min(10, "Nightly price must be at least $10").max(100000).optional(),
-  currency: z.string().trim().max(10).optional(),
+  currency: z
+    .string()
+    .transform((val) => sanitizeText(val).toUpperCase())
+    .refine((val) => val.length <= 10, "Currency code must not exceed 10 characters")
+    .optional(),
   amenityIds: z.array(z.string().regex(uuidRegex, "Invalid amenity ID")).optional(),
 });
 
@@ -393,31 +501,33 @@ export function validatePublishReadiness(listing: {
 export const updateProfileSchema = z.object({
   fullName: z
     .string()
-    .trim()
-    .min(2, "Full name must be at least 2 characters")
-    .max(100, "Full name cannot exceed 100 characters")
+    .transform((val) => sanitizeText(val))
+    .refine((val) => val.length >= 2, "Full name must be at least 2 characters")
+    .refine((val) => val.length <= 100, "Full name cannot exceed 100 characters")
     .optional(),
   displayName: z
     .string()
-    .trim()
-    .min(2, "Display name must be at least 2 characters")
-    .max(50, "Display name cannot exceed 50 characters")
+    .transform((val) => sanitizeText(val))
+    .refine((val) => val.length >= 2, "Display name must be at least 2 characters")
+    .refine((val) => val.length <= 50, "Display name cannot exceed 50 characters")
     .optional(),
   phone: z
     .string()
-    .trim()
-    .max(20, "Phone number cannot exceed 20 characters")
+    .transform((val) => sanitizeText(val))
+    .refine((val) => val.length <= 20, "Phone number cannot exceed 20 characters")
     .nullable()
     .optional(),
   bio: z
     .string()
-    .trim()
-    .max(500, "Bio cannot exceed 500 characters")
+    .transform((val) => sanitizeText(val, { allowMultiline: true }))
+    .refine((val) => val.length <= 500, "Bio cannot exceed 500 characters")
     .nullable()
     .optional(),
   avatarUrl: z
     .string()
-    .url("Invalid avatar URL")
+    .trim()
+    .refine((val) => sanitizeSafeUrl(val) !== null, "Invalid avatar URL")
+    .transform((val) => sanitizeSafeUrl(val)!)
     .nullable()
     .optional(),
 });
@@ -431,7 +541,7 @@ export const wishlistMutationSchema = z.object({
 export type WishlistMutationInput = z.infer<typeof wishlistMutationSchema>;
 
 export const createReviewSchema = z.object({
-  bookingId: z.string().uuid("Invalid booking identifier format."),
+  bookingId: z.string().refine(isValidUuid, "Invalid booking identifier format."),
   rating: z
     .number()
     .int("Rating must be an integer between 1 and 5")
@@ -439,8 +549,8 @@ export const createReviewSchema = z.object({
     .max(5, "Rating cannot exceed 5"),
   comment: z
     .string()
-    .trim()
-    .max(2000, "Review comment cannot exceed 2000 characters")
+    .transform((val) => sanitizeText(val, { allowMultiline: true }))
+    .refine((val) => val.length <= 2000, "Review comment cannot exceed 2000 characters")
     .optional()
     .default(""),
 });
@@ -448,13 +558,13 @@ export const createReviewSchema = z.object({
 export type CreateReviewInput = z.infer<typeof createReviewSchema>;
 
 export const createConversationSchema = z.object({
-  listingId: z.string().uuid("Invalid listing identifier format."),
-  bookingId: z.string().uuid("Invalid booking identifier format.").optional(),
+  listingId: z.string().refine(isValidUuid, "Invalid listing identifier format."),
+  bookingId: z.string().refine(isValidUuid, "Invalid booking identifier format.").optional(),
   initialMessage: z
     .string()
-    .trim()
-    .min(1, "Message cannot be empty.")
-    .max(2000, "Message cannot exceed 2000 characters."),
+    .transform((val) => sanitizeText(val, { allowMultiline: true }))
+    .refine((val) => val.length >= 1, "Message cannot be empty.")
+    .refine((val) => val.length <= 2000, "Message cannot exceed 2000 characters."),
 });
 
 export type CreateConversationInput = z.infer<typeof createConversationSchema>;
@@ -462,9 +572,9 @@ export type CreateConversationInput = z.infer<typeof createConversationSchema>;
 export const sendMessageSchema = z.object({
   body: z
     .string()
-    .trim()
-    .min(1, "Message cannot be empty.")
-    .max(2000, "Message cannot exceed 2000 characters."),
+    .transform((val) => sanitizeText(val, { allowMultiline: true }))
+    .refine((val) => val.length >= 1, "Message cannot be empty.")
+    .refine((val) => val.length <= 2000, "Message cannot exceed 2000 characters."),
 });
 
 export type SendMessageInput = z.infer<typeof sendMessageSchema>;
@@ -475,16 +585,16 @@ export const createReportSchema = z.object({
   targetType: z.enum(["listing", "review", "user", "message"], {
     message: "Target type must be one of: listing, review, user, message.",
   }),
-  targetId: z.string().uuid("Invalid target identifier format."),
+  targetId: z.string().refine(isValidUuid, "Invalid target identifier format."),
   reason: z
     .string()
-    .trim()
-    .min(3, "Reason must be at least 3 characters.")
-    .max(200, "Reason cannot exceed 200 characters."),
+    .transform((val) => sanitizeText(val))
+    .refine((val) => val.length >= 3, "Reason must be at least 3 characters.")
+    .refine((val) => val.length <= 200, "Reason cannot exceed 200 characters."),
   description: z
     .string()
-    .trim()
-    .max(2000, "Description cannot exceed 2000 characters.")
+    .transform((val) => sanitizeText(val, { allowMultiline: true }))
+    .refine((val) => val.length <= 2000, "Description cannot exceed 2000 characters.")
     .optional()
     .default(""),
 });
@@ -497,8 +607,8 @@ export const updateReportSchema = z.object({
   }),
   resolutionNotes: z
     .string()
-    .trim()
-    .max(2000, "Resolution notes cannot exceed 2000 characters.")
+    .transform((val) => sanitizeText(val, { allowMultiline: true }))
+    .refine((val) => val.length <= 2000, "Resolution notes cannot exceed 2000 characters.")
     .optional(),
 });
 
@@ -508,8 +618,8 @@ export const suspendUserSchema = z.object({
   suspended: z.boolean(),
   reason: z
     .string()
-    .trim()
-    .max(1000, "Suspension reason cannot exceed 1000 characters.")
+    .transform((val) => sanitizeText(val))
+    .refine((val) => val.length <= 1000, "Suspension reason cannot exceed 1000 characters.")
     .optional()
     .default(""),
 });
@@ -530,8 +640,8 @@ export const moderateListingSchema = z.object({
   }),
   reason: z
     .string()
-    .trim()
-    .max(1000, "Reason cannot exceed 1000 characters.")
+    .transform((val) => sanitizeText(val))
+    .refine((val) => val.length <= 1000, "Reason cannot exceed 1000 characters.")
     .optional(),
 });
 
@@ -541,8 +651,8 @@ export const moderateReviewSchema = z.object({
   hidden: z.boolean(),
   reason: z
     .string()
-    .trim()
-    .max(1000, "Reason cannot exceed 1000 characters.")
+    .transform((val) => sanitizeText(val))
+    .refine((val) => val.length <= 1000, "Reason cannot exceed 1000 characters.")
     .optional(),
 });
 
